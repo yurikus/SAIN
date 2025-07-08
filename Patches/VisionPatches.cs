@@ -21,24 +21,20 @@ namespace SAIN.Patches.Vision
 
         [PatchPrefix]
         public static bool PatchPrefix(
-            BotOwner ___botOwner_0,
             float curLightDist,
             ref float __result,
-            bool ____haveLight,
-            ref float ____curLightDist,
-            ref bool ____canUseNow,
             BotLight __instance)
         {
             __result = curLightDist;
-            if (___botOwner_0.FlashGrenade.IsFlashed)
+            if (__instance.BotOwner_0.FlashGrenade.IsFlashed)
             {
                 return false;
             }
-            if (!____haveLight)
+            if (!__instance.HaveLight)
             {
                 return false;
             }
-            ____curLightDist = curLightDist;
+            __instance.CurLightDist = curLightDist;
 
             float timeModifier = BotManagerComponent.Instance.TimeVision.TimeVisionDistanceModifier;
             var lookSettings = GlobalSettingsClass.Instance.Look.Light;
@@ -46,9 +42,9 @@ namespace SAIN.Patches.Vision
             float turnOffRatio = lookSettings.LightOffRatio;
 
             bool isOn = __instance.IsEnable;
-            bool wantOn = !isOn && timeModifier <= turnOnRatio && ___botOwner_0.Memory.IsPeace;
+            bool wantOn = !isOn && timeModifier <= turnOnRatio && __instance.BotOwner_0.Memory.IsPeace;
             bool wantOff = isOn && timeModifier >= turnOffRatio;
-            ____canUseNow = timeModifier < turnOffRatio;
+            __instance.CanUseNow = timeModifier < turnOffRatio;
 
             if (wantOn)
             {
@@ -87,16 +83,16 @@ namespace SAIN.Patches.Vision
                     Logger.LogError($"GameWorldComponent is null, cannot check if bot has flashlight on!");
                     return false;
                 }
-                PlayerComponent playerComponent = gameworld.PlayerTracker.GetPlayerComponent(___botOwner_0.ProfileId);
+                PlayerComponent playerComponent = gameworld.PlayerTracker.GetPlayerComponent(__instance.BotOwner_0.ProfileId);
                 if (playerComponent == null)
                 {
                     Logger.LogError($"Player Component is null, cannot check if bot has flashlight on!");
                     return false;
                 }
                 if (playerComponent.Flashlight.WhiteLight ||
-                    (___botOwner_0.NightVision.UsingNow && playerComponent.Flashlight.IRLight))
+                    (__instance.BotOwner_0.NightVision.UsingNow && playerComponent.Flashlight.IRLight))
                 {
-                    float min = ___botOwner_0.Settings.FileSettings.Look.VISIBLE_DISNACE_WITH_LIGHT;
+                    float min = __instance.BotOwner_0.Settings.FileSettings.Look.VISIBLE_DISNACE_WITH_LIGHT;
                     __result = Mathf.Clamp(curLightDist, min, float.MaxValue);
                 }
             }
@@ -138,9 +134,9 @@ namespace SAIN.Patches.Vision
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0, bool ____nightVisionAtPocket, BotNightVisionData __instance)
+        public static bool PatchPrefix(BotNightVisionData __instance)
         {
-            if (___botOwner_0.FlashGrenade.IsFlashed)
+            if (__instance.BotOwner_0.FlashGrenade.IsFlashed)
             {
                 return false;
             }
@@ -150,7 +146,7 @@ namespace SAIN.Patches.Vision
             float turnOnRatio = lookSettings.NightVisionOnRatio;
             float turnOffRatio = lookSettings.NightVisionOffRatio;
 
-            if (____nightVisionAtPocket)
+            if (__instance.NightVisionAtPocket)
             {
                 if (timeModifier < turnOnRatio)
                 {
@@ -260,15 +256,15 @@ namespace SAIN.Patches.Vision
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ____botOwner, ref float ____nextUpdateVisibleDist)
+        public static bool PatchPrefix(LookSensor __instance)
         {
-            if (____nextUpdateVisibleDist < Time.time)
+            if (__instance.NextUpdateVisibleDist < Time.time)
             {
-                if (SAINEnableClass.IsBotExcluded(____botOwner))
+                if (SAINEnableClass.IsBotExcluded(__instance.BotOwner))
                 {
                     return true;
                 }
-                ____nextUpdateVisibleDist = float.MaxValue;
+                __instance.NextUpdateVisibleDist = float.MaxValue;
                 return false;
             }
             return false;
@@ -298,22 +294,22 @@ namespace SAIN.Patches.Vision
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0, ref bool ____isInDarkPlace)
+        public static bool PatchPrefix(BotLight __instance)
         {
-            if (____isInDarkPlace
+            if (__instance.IsInDarkPlace_1
                 && !SAINPlugin.LoadedPreset.GlobalSettings.General.Flashlight.AllowLightOnForDarkBuildings)
             {
-                ____isInDarkPlace = false;
+                __instance.IsInDarkPlace_1 = false;
             }
-            if (____isInDarkPlace || ___botOwner_0.Memory.GoalEnemy != null)
+            if (__instance.IsInDarkPlace_1 || __instance.BotOwner_0.Memory.GoalEnemy != null)
             {
                 return true;
             }
-            if (!ShallTurnLightOff(___botOwner_0.Profile.Info.Settings.Role))
+            if (!ShallTurnLightOff(__instance.BotOwner_0.Profile.Info.Settings.Role))
             {
                 return true;
             }
-            ___botOwner_0.BotLight.TurnOff(false, true);
+            __instance.BotOwner_0.BotLight.TurnOff(false, true);
             return false;
         }
 

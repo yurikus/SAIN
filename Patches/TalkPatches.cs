@@ -33,7 +33,7 @@ namespace SAIN.Patches.Talk
         }
 
         [PatchPrefix]
-        public static void PatchPrefix(Player __instance, EPlayerState nextState)
+        public static void PatchPrefix(/*Player __instance, EPlayerState nextState*/)
         {
             // Solarint - This patch is unnecessary, previously there were odd checks to prevent ai from yelling out in pain
             //if (nextState != EPlayerState.Jump || !__instance.IsAI)
@@ -99,13 +99,13 @@ namespace SAIN.Patches.Talk
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0, EPhraseTrigger type, ETagStatus? additionalMask = null)
+        public static bool PatchPrefix(BotOwner ___BotOwner_0, EPhraseTrigger type, ETagStatus? additionalMask = null)
         {
             if (SAINPlugin.LoadedPreset.GlobalSettings.Talk.DisableBotTalkPatching)
             {
                 return true;
             }
-            if (___botOwner_0?.HealthController?.IsAlive == false)
+            if (___BotOwner_0?.HealthController?.IsAlive == false)
             {
                 return true;
             }
@@ -120,7 +120,7 @@ namespace SAIN.Patches.Talk
                 default:
                     break;
             }
-            if (!SAINEnableClass.GetSAIN(___botOwner_0, out BotComponent bot))
+            if (!SAINEnableClass.GetSAIN(___BotOwner_0, out BotComponent bot))
             {
                 return true;
             }
@@ -146,11 +146,11 @@ namespace SAIN.Patches.Talk
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotOwner ___BotOwner_0)
         {
             // If handling of bots talking is disabled, let the original method run
             return SAINPlugin.LoadedPreset.GlobalSettings.Talk.DisableBotTalkPatching ||
-                SAINPlugin.IsBotExluded(___botOwner_0);
+                SAINPlugin.IsBotExluded(___BotOwner_0);
         }
     }
 }

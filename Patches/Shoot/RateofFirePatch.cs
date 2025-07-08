@@ -17,30 +17,30 @@ namespace SAIN.Patches.Shoot.RateOfFire
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ____owner, ref float ___nextFingerUpTime)
+        public static bool PatchPrefix(ShootData __instance)
         {
-            if (SAINPlugin.IsBotExluded(____owner))
+            if (SAINPlugin.IsBotExluded(__instance.Owner))
             {
                 return true;
             }
-            if (____owner.AimingManager.CurrentAiming == null)
+            if (__instance.Owner.AimingManager.CurrentAiming == null)
             {
                 return true;
             }
 
-            Weapon weapon = ____owner.WeaponManager.CurrentWeapon;
+            Weapon weapon = __instance.Owner.WeaponManager.CurrentWeapon;
 
             if (weapon.SelectedFireMode == Weapon.EFireMode.fullauto)
             {
-                float distance = ____owner.AimingManager.CurrentAiming.LastDist2Target;
-                float scaledDistance = FullAutoBurstLength(____owner, distance);
+                float distance = __instance.Owner.AimingManager.CurrentAiming.LastDist2Target;
+                float scaledDistance = FullAutoBurstLength(__instance.Owner, distance);
 
-                ___nextFingerUpTime = scaledDistance + Time.time;
+                __instance.NextFingerUpTime = scaledDistance + Time.time;
 
                 return false;
             }
 
-            ___nextFingerUpTime = 0.001f + Time.time;
+            __instance.NextFingerUpTime = 0.001f + Time.time;
 
             return true;
         }
@@ -54,13 +54,13 @@ namespace SAIN.Patches.Shoot.RateOfFire
         }
 
         [PatchPostfix]
-        public static void PatchPostfix(BotOwner ___botOwner_0, ref float __result)
+        public static void PatchPostfix(BotOwner ___BotOwner_0, ref float __result)
         {
-            if (SAINPlugin.IsBotExluded(___botOwner_0))
+            if (SAINPlugin.IsBotExluded(___BotOwner_0))
             {
                 return;
             }
-            if (BotManagerComponent.Instance.GetSAIN(___botOwner_0, out var component))
+            if (BotManagerComponent.Instance.GetSAIN(___BotOwner_0, out var component))
             {
                 __result = component.Info.WeaponInfo.Firerate.SemiAutoROF();
             }
@@ -75,13 +75,13 @@ namespace SAIN.Patches.Shoot.RateOfFire
         }
 
         [PatchPostfix]
-        public static void PatchPostfix(BotOwner ___botOwner_0, ref float __result)
+        public static void PatchPostfix(BotOwner ___BotOwner_0, ref float __result)
         {
-            if (SAINPlugin.IsBotExluded(___botOwner_0))
+            if (SAINPlugin.IsBotExluded(___BotOwner_0))
             {
                 return;
             }
-            if (BotManagerComponent.Instance.GetSAIN(___botOwner_0, out var component))
+            if (BotManagerComponent.Instance.GetSAIN(___BotOwner_0, out var component))
             {
                 __result = component.Info.WeaponInfo.Firerate.SemiAutoROF();
             }
@@ -96,13 +96,13 @@ namespace SAIN.Patches.Shoot.RateOfFire
         }
 
         [PatchPostfix]
-        public static void PatchPostfix(BotOwner ___botOwner_0, ref float __result)
+        public static void PatchPostfix(BotOwner ___BotOwner_0, ref float __result)
         {
-            if (SAINPlugin.IsBotExluded(___botOwner_0))
+            if (SAINPlugin.IsBotExluded(___BotOwner_0))
             {
                 return;
             }
-            if (BotManagerComponent.Instance.GetSAIN(___botOwner_0, out var component))
+            if (BotManagerComponent.Instance.GetSAIN(___BotOwner_0, out var component))
             {
                 __result = component.Info.WeaponInfo.Firerate.SemiAutoROF();
             }

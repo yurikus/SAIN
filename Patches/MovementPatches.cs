@@ -96,9 +96,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(Player ___player_0)
+        public static bool PatchPrefix(PlayerPhysicalClass __instance)
         {
-            if (___player_0.IsAI)
+            if (__instance.Player_0.IsAI)
             {
                 return false;
             }
@@ -117,14 +117,14 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotMover __instance, BotOwner ___BotOwner_0)
         {
-            if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (!SAINEnableClass.IsBotInCombat(___BotOwner_0))
             {
                 return true;
             }
             __instance.LocalAvoidance.DropOffset();
-            __instance.PositionOnWayInner = ___botOwner_0.Position;
+            __instance.PositionOnWayInner = ___BotOwner_0.Position;
 
             //__instance.method_16();
             //__instance.method_15();
@@ -145,9 +145,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotMover __instance, BotOwner ___BotOwner_0)
         {
-            if (SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (SAINEnableClass.IsBotInCombat(___BotOwner_0))
             {
                 return false;
             }
@@ -163,9 +163,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(Player ___player_0)
+        public static bool PatchPrefix(PlayerPhysicalClass __instance)
         {
-            if (___player_0.IsAI)
+            if (__instance.Player_0.IsAI)
             {
                 return false;
             }
@@ -181,30 +181,30 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(GClass501 __instance, BotOwner ___botOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck)
+        public static bool PatchPrefix(GClass501 __instance, BotOwner ___BotOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck)
         {
-            if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (!SAINEnableClass.IsBotInCombat(___BotOwner_0))
             {
                 return true;
             }
-            if (___botOwner_0.BotLay.IsLay &&
+            if (___BotOwner_0.BotLay.IsLay &&
                 getUpWithCheck)
             {
-                Vector3 vector = pos - ___botOwner_0.Mover.PositionOnWay;
+                Vector3 vector = pos - ___BotOwner_0.Mover.PositionOnWay;
                 if (vector.y < 0.5f)
                 {
                     vector.y = 0f;
                 }
                 if (vector.sqrMagnitude > 0.2f)
                 {
-                    ___botOwner_0.BotLay.GetUp(getUpWithCheck);
+                    ___BotOwner_0.BotLay.GetUp(getUpWithCheck);
                 }
-                if (___botOwner_0.BotLay.IsLay)
+                if (___BotOwner_0.BotLay.IsLay)
                 {
                     return false;
                 }
             }
-            ___botOwner_0.WeaponManager.Stationary.StartMove();
+            ___BotOwner_0.WeaponManager.Stationary.StartMove();
             __instance.SlowAtTheEnd = slowAtTheEnd;
             return false;
         }
@@ -218,13 +218,13 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(bool ___bool_7, BasePhysicalClass.IObserverToPlayerBridge ___iobserverToPlayerBridge_0, BasePhysicalClass __instance)
+        public static bool PatchPrefix(BasePhysicalClass __instance)
         {
             //if (___bool_7)
             //{
             //    return true;
             //}
-            IPlayer player = ___iobserverToPlayerBridge_0.iPlayer;
+            IPlayer player = __instance.IobserverToPlayerBridge_0.iPlayer;
             if (player == null)
             {
                 Logger.LogWarning($"Player is Null, can't set weight limits for AI.");
@@ -241,10 +241,10 @@ namespace SAIN.Patches.Movement
 
             // Copy Pasted from original EFT code, there is a check to not enable weight limits for AI
             var stamina = Singleton<BackendConfigSettingsClass>.Instance.Stamina;
-            float d = ___iobserverToPlayerBridge_0.Skills.CarryingWeightRelativeModifier * ___iobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightRelativeModifier;
-            Vector2 b = new Vector2(___iobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightAbsoluteModifier, ___iobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightAbsoluteModifier);
+            float d = __instance.IobserverToPlayerBridge_0.Skills.CarryingWeightRelativeModifier * __instance.IobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightRelativeModifier;
+            Vector2 b = new Vector2(__instance.IobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightAbsoluteModifier, __instance.IobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightAbsoluteModifier);
             BackendConfigSettingsClass.InertiaSettings inertia = Singleton<BackendConfigSettingsClass>.Instance.Inertia;
-            Vector3 b2 = new Vector3(inertia.InertiaLimitsStep * (float)___iobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, inertia.InertiaLimitsStep * (float)___iobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, 0f);
+            Vector3 b2 = new Vector3(inertia.InertiaLimitsStep * (float)__instance.IobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, inertia.InertiaLimitsStep * (float)__instance.IobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, 0f);
             __instance.BaseInertiaLimits = inertia.InertiaLimits + b2;
             __instance.WalkOverweightLimits = stamina.WalkOverweightLimits * d + b;
             __instance.BaseOverweightLimits = stamina.BaseOverweightLimits * d + b;
@@ -256,7 +256,7 @@ namespace SAIN.Patches.Movement
         }
     }
 
-    public class DoorOpenerPatch : ModulePatch
+    /*public class DoorOpenerPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
@@ -264,7 +264,7 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(ref BotOwner ____owner, ref bool __result)
+        public static bool PatchPrefix(BotDoorOpener __instance)
         {
             var settings = GlobalSettingsClass.Instance.General.Doors;
             if (settings.DisableAllDoors)
@@ -273,10 +273,10 @@ namespace SAIN.Patches.Movement
                 return false;
             }
             if (settings.NewDoorOpening &&
-                SAINEnableClass.GetSAIN(____owner, out var botComponent) &&
+                SAINEnableClass.GetSAIN(__instance.Owner, out var botComponent) &&
                 botComponent.SAINLayersActive)
             {
-                __result = botComponent.DoorOpener.FindDoorsToOpen();
+                botComponent.DoorOpener.FindDoorsToOpen();
                 return false;
             }
             return true;
@@ -299,5 +299,5 @@ namespace SAIN.Patches.Movement
             }
             return true;
         }
-    }
+    }*/
 }

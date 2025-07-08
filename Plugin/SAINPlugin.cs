@@ -116,8 +116,8 @@ namespace SAIN
             new Patches.Generic.Fixes.RotateClampPatch(),
 
             new Patches.Movement.EncumberedPatch(),
-            new Patches.Movement.DoorOpenerPatch(),
-            new Patches.Movement.DoorDisabledPatch(),
+            /*new Patches.Movement.DoorOpenerPatch(),
+            new Patches.Movement.DoorDisabledPatch(),*/
             new Patches.Movement.CrawlPatch(),
             new Patches.Movement.PoseStaminaPatch(),
             new Patches.Movement.AimStaminaPatch(),
@@ -156,7 +156,7 @@ namespace SAIN
             new Patches.Hearing.AimSoundPatch(),
             new Patches.Hearing.LootingSoundPatch(),
 
-            new Patches.Talk.JumpPainPatch(),
+            //new Patches.Talk.JumpPainPatch(),
             new Patches.Talk.PlayerHurtPatch(),
             new Patches.Talk.PlayerTalkPatch(),
             new Patches.Talk.BotTalkPatch(),

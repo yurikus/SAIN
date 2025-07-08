@@ -110,7 +110,7 @@ namespace SAIN.Patches.Hearing
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(Player ____player, ref float ____nextJumpNoise)
+        public static bool PatchPrefix(/*Player ____player, ref float ____nextJumpNoise*/)
         {
             //if (____player.AIData == null) {
             //    return false;
@@ -161,7 +161,7 @@ namespace SAIN.Patches.Hearing
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(Player ____player, Vector3 motion, MovementContext __instance, ref float ____nextStepNoise)
+        public static bool PatchPrefix(/*Player ____player, Vector3 motion, MovementContext __instance, ref float ____nextStepNoise*/)
         {
             //if (____nextStepNoise < Time.time && ____player.IsSprintEnabled) {
             //    ____nextStepNoise = Time.time + 0.25f;
@@ -230,7 +230,7 @@ namespace SAIN.Patches.Hearing
         }
 
         [PatchPrefix]
-        public static bool Patch(StepAudioController __instance, IPlayer ___iplayer_0, EAudioMovementState movementState, EnvironmentType environment, float distance, float baseStepVolume, float blendParameter, bool stereo)
+        public static bool Patch(StepAudioController __instance, EAudioMovementState movementState, EnvironmentType environment, float distance, float baseStepVolume, float blendParameter, bool stereo)
         {
             if (movementState == EAudioMovementState.None) {
                 return false;
@@ -256,12 +256,12 @@ namespace SAIN.Patches.Hearing
                 _ => SAINSoundType.Generic,
             };
 
-            if (___iplayer_0 is Player player) {
+            if (__instance.Iplayer_0 is Player player) {
                 if (NestedStepSoundSourceField != null) {
                     object StepSourceObj = NestedStepSoundSourceField.GetValue(player);
                     if (StepSourceObj != null) {
                         if (StepSourceObj is BetterSource NestedStepSoundSource) {
-                            BotManagerComponent.Instance?.BotHearing.PlayAISound(___iplayer_0.ProfileId, soundType, ___iplayer_0.Position, NestedStepSoundSource.MaxDistance, volume);
+                            BotManagerComponent.Instance?.BotHearing.PlayAISound(__instance.Iplayer_0.ProfileId, soundType, __instance.Iplayer_0.Position, NestedStepSoundSource.MaxDistance, volume);
                             //if (player.IsYourPlayer)
                             //    Logger.LogDebug($"SpecificStepAudioControllerPatch:: Played Sound [ Player: {___iplayer_0.Profile.Nickname}, MovementState: {movementState}, Environment: {environment}, Range: {NestedStepSoundSource.MaxDistance}, Volume: {volume}]");
                         }
@@ -292,7 +292,7 @@ namespace SAIN.Patches.Hearing
         }
 
         [PatchPrefix]
-        public static void PatchPrefix(Player ____player)
+        public static void PatchPrefix(Player ____player, Player.FirearmController __instance)
         {
             float baseRange = SAINPlugin.LoadedPreset.GlobalSettings.Hearing.BaseSoundRange_DryFire;
             BotManagerComponent.Instance?.BotHearing.PlayAISound(____player.ProfileId, SAINSoundType.DryFire, ____player.WeaponRoot.position, baseRange, 1f);
@@ -307,12 +307,12 @@ namespace SAIN.Patches.Hearing
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ____botOwner)
+        public static bool PatchPrefix(BotHearingSensor __instance)
         {
-            if (____botOwner == null || ____botOwner.GetPlayer == null) {
+            if (__instance.BotOwner == null || __instance.BotOwner.GetPlayer == null) {
                 return false;
             }
-            if (!SAINPlugin.IsBotExluded(____botOwner)) {
+            if (!SAINPlugin.IsBotExluded(__instance.BotOwner)) {
                 return false;
             }
             return true;
@@ -516,7 +516,7 @@ namespace SAIN.Patches.Hearing
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(Player), nameof(Player.method_58));
+            return AccessTools.Method(typeof(Player), nameof(Player.method_60));
         }
 
         [PatchPrefix]

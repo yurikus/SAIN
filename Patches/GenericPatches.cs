@@ -229,9 +229,9 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___botOwner_0)
+        public static bool Patch(BotOwner ___BotOwner_0)
         {
-            return SAINPlugin.IsBotExluded(___botOwner_0);
+            return SAINPlugin.IsBotExluded(___BotOwner_0);
         }
     }
 
@@ -271,9 +271,9 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotOwner ___BotOwner_0)
         {
-            return SAINPlugin.IsBotExluded(___botOwner_0);
+            return SAINPlugin.IsBotExluded(___BotOwner_0);
         }
     }
 
@@ -308,10 +308,10 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static void PatchPrefix(ref BotOwner ___botOwner_0)
+        public static void PatchPrefix(ref BotOwner ___BotOwner_0)
         {
             // Try to turn a gun's light off before swapping weapon.
-            ___botOwner_0?.BotLight?.TurnOff(false, true);
+            ___BotOwner_0?.BotLight?.TurnOff(false, true);
         }
     }
 
@@ -397,14 +397,14 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ____owner)
+        public static bool Patch(BotRequestController __instance)
         {
-            BotRequest curRequest = ____owner.BotRequestController.CurRequest;
+            BotRequest curRequest = __instance.Owner.BotRequestController.CurRequest;
             if (curRequest == null)
             {
                 return false;
             }
-            if (!SAINEnableClass.GetSAIN(____owner, out BotComponent sain))
+            if (!SAINEnableClass.GetSAIN(__instance.Owner, out BotComponent sain))
             {
                 return true;
             }
@@ -425,7 +425,7 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner executer, List<BotRequest> ____listOfRequests)
+        public static bool Patch(BotOwner executer, BotGroupRequestController __instance)
         {
             // Copied original code in FindForMe, but add check to see if requester is AI or not if this bot currently has an active enemy.
             // START NEW //
@@ -440,7 +440,7 @@ namespace SAIN.Patches.Generic
             // END NEW //
 
             BotRequest botRequest = null;
-            foreach (BotRequest botRequest2 in ____listOfRequests)
+            foreach (BotRequest botRequest2 in __instance.ListOfRequests)
             {
                 // START NEW //
                 IPlayer requestor = botRequest2.Requester;
@@ -458,7 +458,7 @@ namespace SAIN.Patches.Generic
             if (botRequest != null)
             {
                 botRequest.Take(executer);
-                ____listOfRequests.Remove(botRequest);
+                __instance.ListOfRequests.Remove(botRequest);
             }
             return false;
         }

@@ -32,24 +32,24 @@ namespace SAIN.Patches.Generic.Fixes
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___botOwner_0, ref bool __result)
+        public static bool Patch(BotOwner ___BotOwner_0, ref bool __result)
         {
-            if (SAINPlugin.IsBotExluded(___botOwner_0))
+            if (SAINPlugin.IsBotExluded(___BotOwner_0))
             {
                 return true;
             }
-            if (___botOwner_0.Medecine?.Using == true)
+            if (___BotOwner_0.Medecine?.Using == true)
             {
                 __result = false;
                 return false;
             }
-            if (!___botOwner_0.WeaponManager.IsWeaponReady)
+            if (!___BotOwner_0.WeaponManager.IsWeaponReady)
             {
                 __result = false;
                 return false;
             }
-            if (___botOwner_0.WeaponManager.Malfunctions.HaveMalfunction() &&
-                ___botOwner_0.WeaponManager.Malfunctions.MalfunctionType() != Weapon.EMalfunctionState.Misfire)
+            if (___BotOwner_0.WeaponManager.Malfunctions.HaveMalfunction() &&
+                ___BotOwner_0.WeaponManager.Malfunctions.MalfunctionType() != Weapon.EMalfunctionState.Misfire)
             {
                 __result = false;
                 return false;
@@ -67,9 +67,9 @@ namespace SAIN.Patches.Generic.Fixes
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotOwner ___BotOwner_0)
         {
-            return GenericHelpers.CheckNotNull(___botOwner_0);
+            return GenericHelpers.CheckNotNull(___BotOwner_0);
         }
     }
 
@@ -81,9 +81,9 @@ namespace SAIN.Patches.Generic.Fixes
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotOwner ___BotOwner_0)
         {
-            return GenericHelpers.CheckNotNull(___botOwner_0);
+            return GenericHelpers.CheckNotNull(___BotOwner_0);
         }
     }
 
@@ -150,12 +150,12 @@ namespace SAIN.Patches.Generic.Fixes
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, ref BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotMover __instance, ref BotOwner ___BotOwner_0)
         {
             if (SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
             {
-                __instance.PositionOnWayInner = ___botOwner_0.Position;
-                ___botOwner_0.Mover.LocalAvoidance.DropOffset();
+                __instance.PositionOnWayInner = ___BotOwner_0.Position;
+                ___BotOwner_0.Mover.LocalAvoidance.DropOffset();
                 return false;
             }
             return true;

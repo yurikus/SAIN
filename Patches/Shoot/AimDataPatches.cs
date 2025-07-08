@@ -43,13 +43,13 @@ namespace SAIN.Patches.Shoot.Aim
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___botOwner_0, ref Vector3 __result, Vector3 dir)
+        public static bool Patch(BotOwner ___BotOwner_0, ref Vector3 __result, Vector3 dir)
         {
             if (!GlobalSettingsClass.Instance.Aiming.HitEffects.HIT_REACTION_TOGGLE)
             {
                 return true;
             }
-            if (SAINEnableClass.GetSAIN(___botOwner_0, out var bot))
+            if (SAINEnableClass.GetSAIN(___BotOwner_0, out var bot))
             {
                 __result = bot.Medical.HitReaction.AimHitEffect.ApplyEffect(dir);
                 return false;
@@ -66,13 +66,13 @@ namespace SAIN.Patches.Shoot.Aim
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___botOwner_0)
+        public static bool Patch(BotOwner ___BotOwner_0)
         {
             if (!GlobalSettingsClass.Instance.Aiming.HitEffects.HIT_REACTION_TOGGLE)
             {
                 return true;
             }
-            if (SAINEnableClass.GetSAIN(___botOwner_0, out var bot))
+            if (SAINEnableClass.GetSAIN(___BotOwner_0, out var bot))
             {
                 return false;
             }
@@ -88,15 +88,15 @@ namespace SAIN.Patches.Shoot.Aim
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotAimingClass __instance, AimStatus value, BotOwner ___botOwner_0, ref AimStatus ___aimStatus_0, float ___float_7)
+        public static bool PatchPrefix(BotAimingClass __instance, AimStatus value)
         {
-            if (___aimStatus_0 == value || ___botOwner_0.BotState != EBotState.Active)
+            if (__instance.AimStatus_0 == value || __instance.BotOwner_0.BotState != EBotState.Active)
             {
                 return false;
             }
-            if (SAINEnableClass.GetSAIN(___botOwner_0, out var bot))
+            if (SAINEnableClass.GetSAIN(__instance.BotOwner_0, out var bot))
             {
-                ___aimStatus_0 = value;
+                __instance.AimStatus_0 = value;
                 //bool flag;
                 //if ((flag = (((this.bool_0 && this.botOwner_0.Tactic.IsCurTactic(BotsGroup.BotCurrentTactic.Attack)) || this.botOwner_0.Memory.IsInCover || this.method_1()) && this.aimStatus_0 != AimStatus.NoTarget && this.method_0())) != this.botOwner_0.WeaponManager.ShootController.IsAiming)
                 //{
@@ -105,7 +105,7 @@ namespace SAIN.Patches.Shoot.Aim
                 //this.HardAim = flag;
                 if (value == AimStatus.AimComplete)
                 {
-                    ___botOwner_0.BotPersonalStats.Aim(__instance.EndTargetPoint, ___float_7);
+                    __instance.BotOwner_0.BotPersonalStats.Aim(__instance.EndTargetPoint, __instance.Float_7);
                 }
                 return false;
             }
@@ -147,7 +147,7 @@ namespace SAIN.Patches.Shoot.Aim
             Vector3 recoilOffset = bot.Info.WeaponInfo.Recoil.CurrentRecoilOffset;
 
             // Applies aiming offset, recoil offset, and scatter offsets
-            // Default Setup :: Vector3 finalTarget = __instance.RealTargetPoint + badShootOffset + (AimUpgradeByTime * (AimOffset + ___botOwner_0.RecoilData.RecoilOffset));
+            // Default Setup :: Vector3 finalTarget = __instance.RealTargetPoint + badShootOffset + (AimUpgradeByTime * (AimOffset + ___BotOwner_0.RecoilData.RecoilOffset));
 
             Vector3 aimOffset;
             if (__instance.BotOwner_0.Settings.FileSettings.Aiming.DIST_TO_SHOOT_NO_OFFSET > enemy.RealDistance)
@@ -187,7 +187,7 @@ namespace SAIN.Patches.Shoot.Aim
             }
             //if (SAINPlugin.DebugSettings.Gizmos.DebugDrawRecoilGizmos &&
             //    enemy.EnemyPerson.IPlayer.IsYourPlayer == true &&
-            //    ___botOwner_0.ShootData.Shooting) {
+            //    ___BotOwner_0.ShootData.Shooting) {
             //    DebugGizmos.Sphere(recoilOffset + realTargetPoint, 0.035f, Color.red, true, 10f);
             //    DebugGizmos.Line(recoilOffset + realTargetPoint, realTargetPoint, Color.red, 0.02f, true, 10f, true);
             //}
