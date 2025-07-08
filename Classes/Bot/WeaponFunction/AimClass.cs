@@ -43,7 +43,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             {
                 if (BotOwner?.AimingManager?.CurrentAiming is BotAimingClass aimClass)
                 {
-                    return aimClass.aimStatus_0;
+                    return aimClass.AimStatus_0;
                 }
                 return AimStatus.NoTarget;
             }
@@ -51,7 +51,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             {
                 if (BotOwner?.AimingManager?.CurrentAiming is BotAimingClass aimClass)
                 {
-                    aimClass.aimStatus_0 = value;
+                    aimClass.AimStatus_0 = value;
                 }
             }
         }
@@ -158,12 +158,12 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
         public void LoseAimTarget()
         {
             if (BotOwner.AimingManager.CurrentAiming is BotAimingClass aimClass &&
-                aimClass.aimStatus_0 != AimStatus.NoTarget)
+                aimClass.AimStatus_0 != AimStatus.NoTarget)
             {
                 // Should prevent bots jerking their look point when losing aiming status
                 Bot.Steering.LookToDirection(Bot.LookDirection);
 
-                aimClass.aimStatus_0 = AimStatus.NoTarget;
+                aimClass.AimStatus_0 = AimStatus.NoTarget;
                 TurningWeaponToAimPoint = false;
                 _lastAimEnemy = null;
             }

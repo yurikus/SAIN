@@ -3,7 +3,7 @@ using HarmonyLib;
 using SAIN.Components;
 using SAIN.Preset.GlobalSettings;
 using System.Collections.Generic;
-using FloatFunc = GClass828<float>;
+using FloatFunc = GClass846<float>;
 
 namespace SAIN.SAINComponent.Classes
 {

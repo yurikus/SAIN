@@ -11,9 +11,9 @@ using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
 
-using QuickGrenadeUseCallbackType = GInterface179;
-using FoodAndMedsEquipCallbackType = GInterface176;
-using SetInHandsMedsStruct = GStruct353<EBodyPart>;
+using QuickGrenadeUseCallbackType = GInterface188;
+using FoodAndMedsEquipCallbackType = GInterface185;
+using SetInHandsMedsStruct = GStruct375<EBodyPart>;
 
 namespace SAIN.Patches.Generic
 {
@@ -239,11 +239,11 @@ namespace SAIN.Patches.Generic
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass567), nameof(GClass567.SetEnvironment));
+            return AccessTools.Method(typeof(PlayerAIDataClass), nameof(PlayerAIDataClass.SetEnvironment));
         }
 
         [PatchPostfix]
-        public static void Patch(GClass567 __instance, IndoorTrigger trigger)
+        public static void Patch(PlayerAIDataClass __instance, IndoorTrigger trigger)
         {
             BotManagerComponent.Instance?.PlayerEnviromentChanged(__instance?.Player?.ProfileId, trigger);
         }

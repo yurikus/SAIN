@@ -85,8 +85,8 @@ namespace SAIN.Layers
                     {
                         stringBuilder.AppendLine($"AimData: Status [{bot.Aim.AimStatus}] " +
                             $"Last Aim Time: [{bot.Aim.LastAimTime}] " +
-                            $"AimingTime [{aimClass.float_7}] " +
-                            $"TimeToFnsh: [{aimClass.float_5}]");
+                            $"AimingTime [{aimClass.Float_7}] " +
+                            $"TimeToFnsh: [{aimClass.Float_5}]");
                         stringBuilder.AppendLine($"AimOffsetMagnitude [{((bot.BotOwner.AimingManager.CurrentAiming.RealTargetPoint - bot.BotOwner.AimingManager.CurrentAiming.EndTargetPoint).magnitude).Round100()}] " +
                             $"Friendly Fire Status [{bot.FriendlyFire.FriendlyFireStatus}] " +
                             $"No Bush ESP Status: [{bot.NoBushESP.NoBushESPActive}]");

@@ -41,8 +41,8 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
 
         public override void Init()
         {
-            _bodyPart = Enemy.EnemyInfo._bodyPart;
-            _headPart = Enemy.EnemyInfo._headPart;
+            _bodyPart = Enemy.EnemyInfo.BodyPart_1;
+            _headPart = Enemy.EnemyInfo.BodyPart_1;
             Enemy.Events.OnEnemyKnownChanged.OnToggle += OnEnemyKnownChanged;
             Angles.Init();
             VisionChecker.Init();

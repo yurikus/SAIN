@@ -146,13 +146,13 @@ namespace SAIN.Patches.Generic.Fixes
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotMover), nameof(BotMover.method_9));
+            return AccessTools.Method(typeof(BotMover), nameof(BotMover.method_6));
         }
 
         [PatchPrefix]
         public static bool PatchPrefix(BotMover __instance, ref BotOwner ___botOwner_0)
         {
-            if (SAINEnableClass.IsBotInCombat(__instance.botOwner_0))
+            if (SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
             {
                 __instance.PositionOnWayInner = ___botOwner_0.Position;
                 ___botOwner_0.Mover.LocalAvoidance.DropOffset();
@@ -166,13 +166,13 @@ namespace SAIN.Patches.Generic.Fixes
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass478), nameof(GClass478.method_18));
+            return AccessTools.Method(typeof(GClass494), nameof(GClass494.method_21));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(GClass478 __instance)
+        public static bool PatchPrefix(GClass494 __instance)
         {
-            if (SAINEnableClass.IsBotInCombat(__instance.botOwner_0))
+            if (SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
             {
                 return false;
             }

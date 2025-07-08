@@ -12,7 +12,7 @@ using SPT.Reflection.Patching;
 using System.Reflection;
 using Systems.Effects;
 using UnityEngine;
-using StepAudioController = GClass1117;
+using StepAudioController = GClass1183;
 
 // this._specificStepAudioController = new GClass1117(surfaceSet, this, 0.1f, useOcclusion);
 
@@ -236,11 +236,11 @@ namespace SAIN.Patches.Hearing
                 return false;
             }
             float volume = baseStepVolume;
-            bool IsUnderRoof = __instance.bool_0;
+            bool IsUnderRoof = __instance.Bool_0;
             if (!IsUnderRoof && environment != EnvironmentType.Indoor && movementState != EAudioMovementState.None) {
-                if (__instance.method_3(movementState, out SoundBank soundBank)) {
+                if (__instance.method_4(movementState, out SoundBank soundBank)) {
                     volume = __instance.CalculateFinalVolume(baseStepVolume, soundBank);
-                    soundBank.Play(__instance.betterSource_0, EnvironmentType.Outdoor, distance, volume, blendParameter, stereo, true);
+                    soundBank.Play(__instance.BetterSource_0, EnvironmentType.Outdoor, distance, volume, blendParameter, stereo, true);
                 }
                 else {
                     Debug.LogError(string.Format("Can't find bank for movement state: {0}", movementState));
@@ -323,11 +323,11 @@ namespace SAIN.Patches.Hearing
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass567), nameof(GClass567.TryPlayShootSound));
+            return AccessTools.Method(typeof(PlayerAIDataClass), nameof(PlayerAIDataClass.TryPlayShootSound));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(GClass567 __instance)
+        public static bool PatchPrefix(PlayerAIDataClass __instance)
         {
             __instance.Boolean_0 = true;
             return false;

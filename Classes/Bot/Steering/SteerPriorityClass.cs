@@ -33,7 +33,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             {
                 if (BotOwner.AimingManager.CurrentAiming != null && BotOwner.AimingManager.CurrentAiming is BotAimingClass aimClass)
                 {
-                    var status = aimClass.aimStatus_0;
+                    var status = aimClass.AimStatus_0;
 
                     if (status != AimStatus.NoTarget &&
                         Bot.Enemy?.IsVisible == false &&

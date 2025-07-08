@@ -5,8 +5,8 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // Found in Botowner.Looksensor
-using EnemyVisionCheck = GClass564;
-using LookAllData = GClass589;
+using EnemyVisionCheck = GClass582;
+using LookAllData = GClass607;
 
 namespace SAIN.SAINComponent.Classes
 {
@@ -51,7 +51,7 @@ namespace SAIN.SAINComponent.Classes
             for (int i = 0; i < lookData.ReportsData.Count; i++)
             {
                 EnemyVisionCheck enemyVision = lookData.ReportsData[i];
-                BotOwner.BotsGroup.ReportAboutEnemy(enemyVision.Enemy, enemyVision.VisibleOnlyBySence);
+                BotOwner.BotsGroup.ReportAboutEnemy(enemyVision.Enemy, enemyVision.VisibleOnlyBySence, BotOwner);
             }
 
             if (lookData.ReportsData.Count > 0)

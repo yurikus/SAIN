@@ -127,7 +127,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                 BotOwner.Mover.SetPlayerToNavMesh(castPoint);
                 _prevLinkPos = position;
 
-                BotOwner.Mover.PositionOnWayInner = BotOwner.Mover.botOwner_0.Position;
+                BotOwner.Mover.PositionOnWayInner = BotOwner.Mover.BotOwner_0.Position;
                 BotOwner.Mover.LocalAvoidance.DropOffset();
             }
         }
@@ -388,7 +388,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                     LeftStanceController leftStance = movementContext.LeftStanceController;
 
                     bool wantToPatrolStance = !movementContext.IsSprintEnabled && Bot.CurrentTarget.CurrentTargetEnemy == null;
-                    if (wantToPatrolStance != movementContext._isInPatrol)
+                    if (wantToPatrolStance != movementContext.IsInPatrol)
                     {
                         // If we are in left stance and want to patrol, reset back to normal  before setting patrol next update.
                         if (wantToPatrolStance && leftStance?.LeftStance == true)

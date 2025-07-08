@@ -210,7 +210,7 @@ namespace SAIN.SAINComponent.Classes
 
             try
             {
-                player.SpawnController(player.method_156());
+                player.SpawnController(player.method_162());
             }
             catch (Exception ex)
             {
@@ -227,7 +227,7 @@ namespace SAIN.SAINComponent.Classes
             else
             {
                 player.ProcessStatus = EProcessStatus.None;
-                player.SetFirstAvailableItem(PlayerOwner.Class1667.class1667_0.method_0);
+                player.SetFirstAvailableItem(PlayerOwner.Class1694.class1694_0.method_0);
             }
 
             player.SetInventoryOpened(false);

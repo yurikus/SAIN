@@ -128,7 +128,7 @@ namespace SAIN.Patches.Movement
 
             //__instance.method_16();
             //__instance.method_15();
-            __instance.method_11();
+            __instance.method_14();
             //__instance.LocalAvoidance.ManualUpdate();
             return false;
         }
@@ -177,11 +177,11 @@ namespace SAIN.Patches.Movement
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass485), nameof(GClass485.method_0));
+            return AccessTools.Method(typeof(GClass501), nameof(GClass501.method_0));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(GClass485 __instance, BotOwner ___botOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck)
+        public static bool PatchPrefix(GClass501 __instance, BotOwner ___botOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck)
         {
             if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
             {
@@ -260,7 +260,7 @@ namespace SAIN.Patches.Movement
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotDoorOpener), nameof(BotDoorOpener.Update));
+            return AccessTools.Method(typeof(BotDoorOpener), nameof(BotDoorOpener.ManualUpdate));
         }
 
         [PatchPrefix]
@@ -287,7 +287,7 @@ namespace SAIN.Patches.Movement
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(WorldInteractiveObject), nameof(WorldInteractiveObject.method_4));
+            return AccessTools.Method(typeof(WorldInteractiveObject), nameof(WorldInteractiveObject.GetSqrDistanceToMyPlayer));
         }
 
         [PatchPrefix]

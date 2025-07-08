@@ -158,7 +158,7 @@ namespace SAIN.Layers
 
                 Bot.Memory.Extract.ExtractStatus = EExtractStatus.MovingTo;
                 NavMeshPathStatus pathStatus = BotOwner.Mover.GoToPoint(point, true, 0.5f, false, false);
-                var pathController = BotOwner.Mover._pathController;
+                var pathController = BotOwner.Mover.ActualPathController;
                 if (pathController?.CurPath != null)
                 {
                     float distanceToEndOfPath = Vector3.Distance(BotOwner.Position, pathController.CurPath.LastCorner());

@@ -13,7 +13,7 @@ using SPT.Reflection.Patching;
 using System.Reflection;
 using System.Text;
 using UnityEngine;
-using HitAffectClass = GClass583;
+using HitAffectClass = GClass601;
 
 namespace SAIN.Patches.Shoot.Aim
 {
@@ -123,12 +123,12 @@ namespace SAIN.Patches.Shoot.Aim
         [PatchPrefix]
         public static bool PatchPrefix(BotAimingClass __instance)
         {
-            if (!SAINEnableClass.GetSAIN(__instance.botOwner_0, out var bot))
+            if (!SAINEnableClass.GetSAIN(__instance.BotOwner_0, out var bot))
             {
                 return true;
             }
 
-            Vector3 realTargetPoint = __instance.botOwner_0.AimingManager.CurrentAiming.RealTargetPoint;
+            Vector3 realTargetPoint = __instance.BotOwner_0.AimingManager.CurrentAiming.RealTargetPoint;
 
             if (bot.IsCheater)
             {
@@ -142,15 +142,15 @@ namespace SAIN.Patches.Shoot.Aim
                 return true;
             }
 
-            float aimUpgradeByTime = __instance.float_13;
-            Vector3 badShootOffset = __instance.vector3_5;
+            float aimUpgradeByTime = __instance.Float_13;
+            Vector3 badShootOffset = __instance.Vector3_5;
             Vector3 recoilOffset = bot.Info.WeaponInfo.Recoil.CurrentRecoilOffset;
 
             // Applies aiming offset, recoil offset, and scatter offsets
             // Default Setup :: Vector3 finalTarget = __instance.RealTargetPoint + badShootOffset + (AimUpgradeByTime * (AimOffset + ___botOwner_0.RecoilData.RecoilOffset));
 
             Vector3 aimOffset;
-            if (__instance.botOwner_0.Settings.FileSettings.Aiming.DIST_TO_SHOOT_NO_OFFSET > enemy.RealDistance)
+            if (__instance.BotOwner_0.Settings.FileSettings.Aiming.DIST_TO_SHOOT_NO_OFFSET > enemy.RealDistance)
             {
                 aimOffset = Vector3.zero;
             }
@@ -158,7 +158,7 @@ namespace SAIN.Patches.Shoot.Aim
             {
                 float spread = aimUpgradeByTime / enemy.Aim.AimAndScatterMultiplier;
                 spread = Mathf.Clamp(spread, 0f, 3f);
-                aimOffset = __instance.vector3_4 * spread;
+                aimOffset = __instance.Vector3_4 * spread;
             }
 
             if (bot.Info.Profile.IsPMC || bot.Info.Profile.WildSpawnType.IsGoons())
@@ -170,7 +170,7 @@ namespace SAIN.Patches.Shoot.Aim
             if (!enemy.IsAI &&
                 SAINPlugin.LoadedPreset.GlobalSettings.Look.NotLooking.NotLookingToggle)
             {
-                finalOffset += NotLookingOffset(enemy.EnemyPerson.IPlayer, __instance.botOwner_0);
+                finalOffset += NotLookingOffset(enemy.EnemyPerson.IPlayer, __instance.BotOwner_0);
             }
 
             Vector3 result = realTargetPoint + finalOffset;
@@ -178,7 +178,7 @@ namespace SAIN.Patches.Shoot.Aim
             if (SAINPlugin.LoadedPreset.GlobalSettings.General.Debug.Gizmos.DebugDrawAimGizmos &&
                 enemy.EnemyPerson.IPlayer.IsYourPlayer == true)
             {
-                Vector3 weaponRoot = __instance.botOwner_0.WeaponRoot.position;
+                Vector3 weaponRoot = __instance.BotOwner_0.WeaponRoot.position;
                 DebugGizmos.Line(weaponRoot, result, Color.red, 0.02f, true, 0.25f, true);
                 DebugGizmos.Sphere(result, 0.025f, Color.red, true, 10f);
 
@@ -219,12 +219,12 @@ namespace SAIN.Patches.Shoot.Aim
         [PatchPrefix]
         public static bool PatchPrefix(BotAimingClass __instance, float dist, float ang, ref float __result)
         {
-            if (!SAINEnableClass.GetSAIN(__instance.botOwner_0, out var bot))
+            if (!SAINEnableClass.GetSAIN(__instance.BotOwner_0, out var bot))
             {
                 return true;
             }
 
-            __result = CalculateAim(bot, dist, ang, __instance.bool_1, __instance.bool_0, __instance.float_10);
+            __result = CalculateAim(bot, dist, ang, __instance.Bool_1, __instance.Bool_0, __instance.Float_10);
             bot.Aim.LastAimTime = __result;
 
             return false;
@@ -377,7 +377,7 @@ namespace SAIN.Patches.Shoot.Aim
         [PatchPrefix]
         public static bool Patch(BotSteering __instance)
         {
-            BotOwner botOwner = __instance.botOwner_0;
+            BotOwner botOwner = __instance.BotOwner_0;
             if (!GameWorldComponent.TryGetPlayerComponent(botOwner, out PlayerComponent playerComponent))
             {
                 return true;
@@ -404,22 +404,22 @@ namespace SAIN.Patches.Shoot.Aim
                     case EBotSteering.ToMovingDirection:
                         if (!__instance.CanSteerToMovingDirection())
                         {
-                            newTargetLookDirection = __instance._customDirection;
+                            newTargetLookDirection = __instance.CustomDirection;
                             break;
                         }
                         newTargetLookDirection = CalcLookPoint(botOwner, botOwner.Mover.RealDestPoint);
                         break;
 
                     case EBotSteering.ToCustomPoint:
-                        newTargetLookDirection = __instance._customPoint - botOwner.WeaponRoot.position;
+                        newTargetLookDirection = __instance.CustomPoint - botOwner.WeaponRoot.position;
                         break;
 
                     case EBotSteering.Direction:
-                        newTargetLookDirection = __instance._customDirection;
+                        newTargetLookDirection = __instance.CustomDirection;
                         break;
 
                     default:
-                        newTargetLookDirection = __instance._customDirection;
+                        newTargetLookDirection = __instance.CustomDirection;
                         break;
                 }
             }
@@ -428,10 +428,10 @@ namespace SAIN.Patches.Shoot.Aim
                 newTargetLookDirection.y = 0;
             }
             playerComponent.SmoothController.SetTargetLookDirection(newTargetLookDirection);
-            __instance._lookDirection = playerComponent.SmoothController.CurrentControlLookDirection;
+            __instance.LookDirection_1 = playerComponent.SmoothController.CurrentControlLookDirection;
             __instance.Speed = float.MaxValue;
             __instance.SetXAngle(float.MaxValue);
-            __instance.SetYByDir(__instance._lookDirection);
+            __instance.SetYByDir(__instance.LookDirection_1);
             return false;
         }
 

@@ -50,7 +50,7 @@ namespace SAIN.Patches.Shoot.RateOfFire
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass453), nameof(GClass453.method_0));
+            return AccessTools.Method(typeof(GClass465), nameof(GClass465.method_0));
         }
 
         [PatchPostfix]
@@ -71,7 +71,7 @@ namespace SAIN.Patches.Shoot.RateOfFire
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass453), nameof(GClass453.method_1));
+            return AccessTools.Method(typeof(GClass465), nameof(GClass465.method_1));
         }
 
         [PatchPostfix]
@@ -92,7 +92,7 @@ namespace SAIN.Patches.Shoot.RateOfFire
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass453), nameof(GClass453.method_6));
+            return AccessTools.Method(typeof(GClass465), nameof(GClass465.method_6));
         }
 
         [PatchPostfix]

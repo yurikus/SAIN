@@ -77,18 +77,18 @@ namespace SAIN.SAINComponent.Classes.Mover
             base.Dispose();
         }
 
-        public bool CheckUseSAINOpener()
+        public void CheckUseSAINOpener()
         {
             if (!SAINPlugin.LoadedPreset.GlobalSettings.General.Doors.NewDoorOpening)
             {
-                return BotOwner.DoorOpener.Update();
+                BotOwner.DoorOpener.ManualUpdate();
             }
             if (!Bot.BotActivation.SAINLayersActive)
             {
-                return BotOwner.DoorOpener.Update();
+                BotOwner.DoorOpener.ManualUpdate();
             }
 
-            return FindDoorsToOpen();
+            FindDoorsToOpen();
         }
 
         private void checkEndDoorOpening()
@@ -561,7 +561,7 @@ namespace SAIN.SAINComponent.Classes.Mover
         private bool checkCrossPoint(Vector3 goTo, Vector3 botPosition, DoorData data)
         {
             NavMeshDoorLink link = data.Link;
-            GClass355 gclass;
+            GClass365 gclass;
             switch (link.Door.DoorState)
             {
                 case EDoorState.Open:

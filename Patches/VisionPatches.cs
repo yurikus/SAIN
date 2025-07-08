@@ -232,7 +232,7 @@ namespace SAIN.Patches.Vision
         [PatchPrefix]
         public static bool Patch(LookSensor __instance)
         {
-            return SAINEnableClass.IsBotExcluded(__instance._botOwner);
+            return SAINEnableClass.IsBotExcluded(__instance.BotOwner);
         }
     }
 
@@ -443,7 +443,7 @@ namespace SAIN.Patches.Vision
 
                 if (!flashLight.WhiteLight && !flashLight.Laser)
                 {
-                    (____player.AIData as GClass567).UsingLight = false;
+                    (____player.AIData as PlayerAIDataClass).UsingLight = false;
                 }
             }
         }
