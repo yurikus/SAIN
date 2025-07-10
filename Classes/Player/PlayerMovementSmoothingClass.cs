@@ -59,7 +59,7 @@ namespace SAIN.Classes
             bool armsDamaged = movementContext.PhysicalConditionIs(EPhysicalCondition.LeftArmDamaged) || movementContext.PhysicalConditionIs(EPhysicalCondition.RightArmDamaged);
             bool noStamina = player.Physical.Stamina.NormalValue <= 0.1f;
             bool moving = botComponent?.Mover?.PathFollower?.Moving == true || botOwner.Mover?.IsMoving == true;
-            bool aiming = botOwner.AimingManager.CurrentAiming is BotAimingClass aimClass && aimClass.aimStatus_0 != AimStatus.NoTarget;
+            bool aiming = botOwner.AimingManager.CurrentAiming is BotAimingClass aimClass && aimClass.AimStatus_0 != AimStatus.NoTarget;
             bool aimingDownSights = botOwner.WeaponManager.ShootController?.IsAiming == true;
 
             if (aiming) result *= 0.66f;
@@ -76,7 +76,7 @@ namespace SAIN.Classes
         {
             TurnSettings turnSettings;
             var settings = GlobalSettingsClass.Instance.Steering;
-            if (bot.AimingManager.CurrentAiming?.IsReady == true || bot.AimingManager.CurrentAiming is BotAimingClass aimclass && aimclass.aimStatus_0 != AimStatus.NoTarget)
+            if (bot.AimingManager.CurrentAiming?.IsReady == true || bot.AimingManager.CurrentAiming is BotAimingClass aimclass && aimclass.AimStatus_0 != AimStatus.NoTarget)
             {
                 if (settings.SMOOTHTURN_SETTINGS_BY_STATE.TryGetValue(EBotLookMode.Aiming, out turnSettings))
                 {

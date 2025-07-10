@@ -178,7 +178,7 @@ namespace SAIN.Patches.Shoot.Aim
             if (SAINPlugin.LoadedPreset.GlobalSettings.General.Debug.Gizmos.DebugDrawAimGizmos &&
                 enemy.EnemyPerson.IPlayer.IsYourPlayer == true)
             {
-                Vector3 weaponRoot = __instance.botOwner_0.WeaponRoot.position;
+                Vector3 weaponRoot = __instance.BotOwner_0.WeaponRoot.position;
                 DebugGizmos.Line(weaponRoot, result, Color.red, 0.02f, 0.25f, true);
                 DebugGizmos.Sphere(result, 0.025f, Color.red, 10f);
 

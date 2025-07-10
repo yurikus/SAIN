@@ -27,10 +27,10 @@ namespace SAIN.Patches.Movement
             {
                 return false;
             }
-            BotOwner botOwner = __instance.botOwner_0;
+            BotOwner botOwner = __instance.BotOwner_0;
             if (__instance.NoSprint)
             {
-                __instance._player.EnableSprint(false);
+                __instance.Player.EnableSprint(false);
                 return false;
             }
             if (val && botOwner.Mover.HasPathAndNoComplete)
@@ -51,7 +51,7 @@ namespace SAIN.Patches.Movement
             {
                 botOwner.SetTargetMoveSpeed(1f);
             }
-            __instance._player.EnableSprint(val);
+            __instance.Player.EnableSprint(val);
             return false;
         }
     }

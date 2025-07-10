@@ -256,12 +256,12 @@ namespace SAIN.Patches.Generic
                 return false;
             }
             //__instance.NoAmmoForReloadCached = false;
-            GStruct454 operationResult = foundMag.Apply(__instance.botOwner_0.GetPlayer.InventoryController, ammoItemClass, ammoItemClass.StackObjectsCount, true);
+            GStruct458 operationResult = foundMag.Apply(__instance.BotOwner_0.GetPlayer.InventoryController, ammoItemClass, ammoItemClass.StackObjectsCount, true);
             if (operationResult.Failed)
             {
                 Logger.LogDebug($"failed to fill mag [{operationResult.Error?.ToString()}]");
             }
-            __instance.botOwner_0.GetPlayer.InventoryController.TryRunNetworkTransaction(operationResult, new Callback(BotReload.smethod_0));
+            __instance.BotOwner_0.GetPlayer.InventoryController.TryRunNetworkTransaction(operationResult, new Callback(BotReload.smethod_0));
             return false;
         }
 
@@ -269,7 +269,7 @@ namespace SAIN.Patches.Generic
         {
             Slot slot = weapon.HasChambers ? weapon.Chambers[0] : null;
             _preallocatedAmmoList.Clear();
-            player.InventoryController.GetAcceptableItemsNonAlloc<AmmoItemClass>(BotReload._availableEquipmentSlots, _preallocatedAmmoList, null, null);
+            player.InventoryController.GetAcceptableItemsNonAlloc(BotReload.AvailableEquipmentSlots, _preallocatedAmmoList, null, null);
             AmmoItemClass selectedAmmo = null;
             foreach (AmmoItemClass inventoryAmmo in _preallocatedAmmoList)
             {
@@ -307,7 +307,7 @@ namespace SAIN.Patches.Generic
         {
             Slot slot = weapon.HasChambers ? weapon.Chambers[0] : null;
             _preallocatedAmmoList.Clear();
-            player.InventoryController.GetAcceptableItemsNonAlloc<AmmoItemClass>(BotReload._availableEquipmentSlots, _preallocatedAmmoList, null, null);
+            player.InventoryController.GetAcceptableItemsNonAlloc(BotReload.AvailableEquipmentSlots, _preallocatedAmmoList, null, null);
             AmmoItemClass ammoItemClass = null;
             foreach (AmmoItemClass ammoItemClass2 in _preallocatedAmmoList)
             {

@@ -83,7 +83,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             }
             if (ModDetection.ProjectFikaLoaded)
             {
-                return BotOwner.DoorOpener.Update();
+                BotOwner.DoorOpener.ManualUpdate();
             }
             if (!Bot.BotActivation.SAINLayersActive)
             {

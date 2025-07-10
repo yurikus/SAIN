@@ -18,7 +18,7 @@ namespace SAIN.Patches.Generic.Fixes
         [PatchPrefix]
         public static bool Patch(BotMeleeWeaponData __instance)
         {
-            if (SAINEnableClass.GetSAIN(__instance.botOwner_0, out BotComponent bot) && bot.SAINLayersActive)
+            if (SAINEnableClass.GetSAIN(__instance.BotOwner_0, out BotComponent bot) && bot.SAINLayersActive)
             {
                 Enemy enemy = bot.Enemy;
                 if (enemy == null)
@@ -26,25 +26,25 @@ namespace SAIN.Patches.Generic.Fixes
                     return false;
                 }
                 __instance.ShallEndRun = false;
-                if (!__instance.botOwner_0.WeaponManager.IsMelee)
+                if (!__instance.BotOwner_0.WeaponManager.IsMelee)
                 {
-                    if (!__instance.botOwner_0.WeaponManager.Selector.CanChangeToMeleeWeapons)
+                    if (!__instance.BotOwner_0.WeaponManager.Selector.CanChangeToMeleeWeapons)
                     {
                         __instance.ShallEndRun = true;
                         return false;
                     }
-                    __instance.botOwner_0.WeaponManager.Selector.ChangeToMelee();
+                    __instance.BotOwner_0.WeaponManager.Selector.ChangeToMelee();
                 }
-                if (__instance.botOwner_0.BotLay.IsLay)
+                if (__instance.BotOwner_0.BotLay.IsLay)
                 {
-                    __instance.botOwner_0.BotLay.GetUp(false);
+                    __instance.BotOwner_0.BotLay.GetUp(false);
                 }
                 bot.Mover.SetTargetPose(1f);
                 EnemyInfo goalEnemy = enemy.EnemyInfo;
                 bool flag;
                 if (flag = (goalEnemy.Distance < __instance.Single_0))
                 {
-                    __instance.botOwner_0.Steering.LookToPoint(goalEnemy.BodyData().Key.Position);
+                    __instance.BotOwner_0.Steering.LookToPoint(goalEnemy.BodyData().Key.Position);
                     if (goalEnemy.Person.AIData.Player.MovementContext.IsInPronePose)
                     {
                         bot.Mover.SetTargetPose(0f);
@@ -57,30 +57,30 @@ namespace SAIN.Patches.Generic.Fixes
                 }
 
                 bot.Mover.Sprint(__instance.Running && goalEnemy.Distance > __instance.Single_1);
-                if (__instance._nextTryHitTime < Time.time)
+                if (__instance.NextTryHitTime < Time.time)
                 {
                     __instance.method_0((flag && __instance.method_2(goalEnemy)) ? 10f : __instance.TRY_HIT_PERIOD_FALSE);
                 }
                 if (bot.Mover.PathFollower.Running)
                 {
-                    if (__instance._runPathCheck < Time.time)
+                    if (__instance.RunPathCheck < Time.time)
                     {
                         float num;
-                        if (__instance._useZigZag)
+                        if (__instance.UseZigZag)
                         {
-                            num = ((goalEnemy.Distance > __instance.FAR_DIST) ? __instance.farRecalc : ((goalEnemy.Distance > __instance.MID_DIST) ? __instance.midRecalcZZ : __instance.closeRecalcZZ));
+                            num = ((goalEnemy.Distance > __instance.FAR_DIST) ? __instance.FarRecalc : ((goalEnemy.Distance > __instance.MID_DIST) ? __instance.MidRecalcZZ : __instance.CloseRecalcZZ));
                         }
                         else
                         {
-                            num = (goalEnemy.Distance > __instance.FAR_DIST) ? __instance.farRecalc : ((goalEnemy.Distance > __instance.MID_DIST) ? __instance.midRecalc : __instance.closeRecalc);
+                            num = (goalEnemy.Distance > __instance.FAR_DIST) ? __instance.FarRecalc : ((goalEnemy.Distance > __instance.MID_DIST) ? __instance.MidRecalc : __instance.CloseRecalc);
                         }
-                        __instance._runPathCheck = Time.time + num;
+                        __instance.RunPathCheck = Time.time + num;
                         if (!__instance.CanRunToEnemyToHit(goalEnemy, out Vector3[] way))
                         {
                             __instance.ShallEndRun = true;
                             return false;
                         }
-                        if (goalEnemy.Distance < __instance.botOwner_0.Settings.FileSettings.Shoot.MELEE_STOP_MOVE_DISTANCE)
+                        if (goalEnemy.Distance < __instance.BotOwner_0.Settings.FileSettings.Shoot.MELEE_STOP_MOVE_DISTANCE)
                         {
                             bot.Mover.PathFollower.Cancel(0.1f);
                         }
@@ -98,7 +98,7 @@ namespace SAIN.Patches.Generic.Fixes
                         __instance.ShallEndRun = true;
                         return false;
                     }
-                    if (goalEnemy.Distance < __instance.botOwner_0.Settings.FileSettings.Shoot.MELEE_STOP_MOVE_DISTANCE)
+                    if (goalEnemy.Distance < __instance.BotOwner_0.Settings.FileSettings.Shoot.MELEE_STOP_MOVE_DISTANCE)
                     {
                         bot.Mover.PathFollower.Cancel(0.1f);
                     }
@@ -156,7 +156,7 @@ namespace SAIN.Patches.Generic.Fixes
         [PatchPrefix]
         public static bool Patch(BotOwner ___BotOwner_0, ref bool __result)
         {
-            if (SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (SAINEnableClass.IsBotInCombat(___BotOwner_0))
             {
                 __result = true;
                 return false;
