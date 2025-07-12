@@ -12,7 +12,7 @@ using SPT.Reflection.Patching;
 using System.Reflection;
 using Systems.Effects;
 using UnityEngine;
-using StepAudioController = GClass1183;
+using StepAudioController = GClass1184;
 
 // this._specificStepAudioController = new GClass1117(surfaceSet, this, 0.1f, useOcclusion);
 

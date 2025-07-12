@@ -16,5 +16,6 @@ namespace LootingBotsServerMod
         public override string? Url { get; set; }
         public override bool? IsBundleMod { get; set; }
         public override string? Licence { get; set; } = "MIT";
+        public override string ModId { get; set; } = "SAIN";
     }
 }

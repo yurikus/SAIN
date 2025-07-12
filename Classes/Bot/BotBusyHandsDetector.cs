@@ -227,7 +227,7 @@ namespace SAIN.SAINComponent.Classes
             else
             {
                 player.ProcessStatus = EProcessStatus.None;
-                player.SetFirstAvailableItem(PlayerOwner.Class1694.class1694_0.method_0);
+                player.SetFirstAvailableItem(PlayerOwner.Class1695.class1695_0.method_0);
             }
 
             player.SetInventoryOpened(false);
