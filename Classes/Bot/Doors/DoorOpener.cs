@@ -210,10 +210,10 @@ namespace SAIN.SAINComponent.Classes.Mover
             {
                 return false;
             }
-            return interactWithDoor(selectedDoor);
+            return InteractWithDoor(selectedDoor);
         }
 
-        private bool interactWithDoor(DoorData data)
+        private bool InteractWithDoor(DoorData data)
         {
             data.LastInteractTime = Time.time;
             NavMeshDoorLink link = data.Link;
@@ -418,7 +418,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                 general.NewDoorOpening == false;
         }
 
-        private bool shallKickOpen(Door door, EInteractionType Etype)
+        private bool ShallKickOpen(Door door, EInteractionType Etype)
         {
             if (Etype != EInteractionType.Open)
             {
@@ -477,7 +477,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             _lastInteractedInfo = doorInfo;
 
             Door door = doorInfo.Door;
-            if (shallKickOpen(door, Etype) || Etype == EInteractionType.Breach)
+            if (ShallKickOpen(door, Etype) || Etype == EInteractionType.Breach)
             {
                 //Logger.LogDebug($"{BotOwner.name} Breaching Door {doorInfo.Link.Id}!");
                 BreachingDoor = true;
@@ -517,8 +517,9 @@ namespace SAIN.SAINComponent.Classes.Mover
                 !GlobalSettingsClass.Instance.General.Doors.NoDoorAnimations)
             {
                 //Logger.LogDebug($"{BotOwner.name} Executing [{Etype}] door interaction on {doorInfo.Link.Id}");
-                this.BotOwner.Mover.SprintPause(2f);
-                this.BotOwner.Mover.MovementPause(2f);
+                BotOwner.Mover.SprintPause(2f);
+                BotOwner.Mover.MovementPause(2f);
+                BotOwner.DoorOpener.CurrentDoorLink = doorInfo.Link;
                 BotOwner.DoorOpener.Interact(door, Etype);
                 Bot.Steering.LookToPoint(door.transform.position);
                 Interacting = true;
