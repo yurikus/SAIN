@@ -1,6 +1,6 @@
 ﻿using SPTarkov.Server.Core.Models.Spt.Mod;
 
-namespace LootingBotsServerMod
+namespace SAINServerMod
 {
     public record ModMetadata : AbstractModMetadata
     {
