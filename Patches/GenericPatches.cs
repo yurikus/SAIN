@@ -294,9 +294,9 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotMemoryClass __instance)
         {
-            return SAINPlugin.IsBotExluded(___botOwner_0);
+            return SAINPlugin.IsBotExluded(__instance.BotOwner_0);
         }
     }
 
@@ -331,10 +331,10 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static void PatchPrefix(ref BotOwner ___botOwner_0)
+        public static void PatchPrefix(BotWeaponSelector __instance)
         {
             // Try to turn a gun's light off before swapping weapon.
-            ___botOwner_0?.BotLight?.TurnOff(false, true);
+            __instance.BotOwner_0?.BotLight?.TurnOff(false, true);
         }
     }
 

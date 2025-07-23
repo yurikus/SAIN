@@ -388,13 +388,13 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(bool ___bool_7, BasePhysicalClass.IObserverToPlayerBridge ___iobserverToPlayerBridge_0, BasePhysicalClass __instance)
+        public static bool PatchPrefix(BasePhysicalClass __instance)
         {
             //if (___bool_7)
             //{
             //    return true;
             //}
-            IPlayer player = ___iobserverToPlayerBridge_0.iPlayer;
+            IPlayer player = __instance.IobserverToPlayerBridge_0.iPlayer;
             if (player == null)
             {
                 Logger.LogWarning($"Player is Null, can't set weight limits for AI.");
@@ -411,7 +411,8 @@ namespace SAIN.Patches.Movement
 
             // Copy Pasted from original EFT code, there is a check to not enable weight limits for AI
             BackendConfigSettingsClass.InertiaSettings inertia = Singleton<BackendConfigSettingsClass>.Instance.Inertia;
-            Vector3 b2 = new(inertia.InertiaLimitsStep * (float)___iobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, inertia.InertiaLimitsStep * (float)___iobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, 0f);
+            Vector3 b2 = new(inertia.InertiaLimitsStep * (float)__instance.IobserverToPlayerBridge_0.Skills.Strength.SummaryLevel,
+                inertia.InertiaLimitsStep * (float)__instance.IobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, 0f);
             __instance.BaseInertiaLimits = inertia.InertiaLimits + b2;
             //__instance.WalkOverweightLimits = stamina.WalkOverweightLimits * d + b;
             //__instance.BaseOverweightLimits = stamina.BaseOverweightLimits * d + b;
