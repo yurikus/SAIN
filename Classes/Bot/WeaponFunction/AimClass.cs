@@ -1,7 +1,8 @@
 ﻿using EFT;
+using SAIN.Classes;
 using SAIN.Components;
+using SAIN.Helpers;
 using SAIN.SAINComponent.Classes.EnemyClasses;
-using Sirenix.Serialization;
 using System;
 using UnityEngine;
 
@@ -20,30 +21,17 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 
         public float LastAimTime { get; set; }
 
-        public Vector3 EndTargetPoint()
-        {
-            if (BotOwner.AimingManager.CurrentAiming is BotAimingClass aimClass)
-            {
-                return aimClass.EndTargetPoint;
-            }
-            return Vector3.zero;
-        }
-
-        public Vector3 RealTargetPoint()
-        {
-            if (BotOwner.AimingManager.CurrentAiming is BotAimingClass aimClass)
-            {
-                return aimClass.RealTargetPoint;
-            }
-            return Vector3.zero;
-        }
-
         public AimStatus AimStatus {
             get
             {
-                if (BotOwner?.AimingManager?.CurrentAiming is BotAimingClass aimClass)
+                IBotAiming aim = BotOwner.AimingManager.CurrentAiming;
+                if (aim is BotAimingClass aimClass)
                 {
-                    return aimClass.AimStatus_0;
+                    return aimClass.aimStatus_0;
+                }
+                if (aim != null && aim.IsReady)
+                {
+                    return AimStatus.AimComplete;
                 }
                 return AimStatus.NoTarget;
             }
@@ -51,7 +39,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             {
                 if (BotOwner?.AimingManager?.CurrentAiming is BotAimingClass aimClass)
                 {
-                    aimClass.AimStatus_0 = value;
+                    aimClass.aimStatus_0 = value;
                 }
             }
         }
@@ -74,57 +62,23 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
                 Bot.Aim.LoseAimTarget();
                 return false;
             }
-            currentAiming.SetTarget(shootPoint);
-            if (!bot.FriendlyFire.UpdateFriendlyFireStatus(currentAiming.LastDist2Target, bot.Transform.WeaponFirePort, bot.Transform.WeaponPointDirection, bot))
+
+            Vector3 firePort = bot.Transform.WeaponData.FirePort;
+            Vector3 ballisticOffset = PlayerMovementController.Util.CalculateBallisticOffset(firePort, shootPoint, enemy.EnemyPlayer.Velocity, bot.PlayerComponent.Equipment.CurrentWeaponInfo.BulletSpeed);
+            Vector3 aimPoint = shootPoint + ballisticOffset;
+            currentAiming.SetTarget(aimPoint);
+            if (!bot.FriendlyFire.UpdateFriendlyFireStatus(currentAiming.LastDist2Target, bot.Transform.WeaponData.FirePort, bot.Transform.WeaponData.PointDirection, bot))
             {
                 botOwner.ShootData.EndShoot();
                 AimComplete = false;
                 Bot.Aim.LoseAimTarget();
                 return false;
             }
-            //if (bot.NoBushESP.NoBushESPActive)
-            //{
-            //    AimComplete = false;
-            //    return false;
-            //}
-
-            CheckAimToEnemy(enemy);
-            if (TurningWeaponToAimPoint)
-            {
-                AimComplete = false;
-                // return true because we want to aim at this enemy, but haven't turned to do so yet.
-                return true;
-            }
-            // Tick aim
             currentAiming.NodeUpdate();
-            AimComplete = currentAiming.IsReady;
+            Bot.Steering.LookToPoint(currentAiming.EndTargetPoint);
+            AimComplete = currentAiming.IsReady && Bot.Steering.IsLookingAtPoint(currentAiming.EndTargetPoint, out float dot, 0.75f);
             return true;
         }
-
-        /// <summary>
-        /// Make sure we are actually pointing our weapon at our target before we start ticking aim.
-        /// </summary>
-        /// <param name="shootPoint"></param>
-        /// <param name="enemy"></param>
-        private void CheckAimToEnemy(Enemy enemy)
-        {
-            if (enemy != _lastAimEnemy)
-            {
-                TurningWeaponToAimPoint = true;
-                _lastAimEnemy = enemy;
-            }
-            if (TurningWeaponToAimPoint)
-            {
-                const float STARTAIMANGLE = 20f;
-                if (enemy.Vision.Angles.AngleToEnemyHorizontal <= STARTAIMANGLE)
-                {
-                    TurningWeaponToAimPoint = false;
-                }
-            }
-        }
-
-        private bool TurningWeaponToAimPoint;
-        private Enemy _lastAimEnemy;
 
         private void checkCanAim()
         {
@@ -156,14 +110,9 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
         public void LoseAimTarget()
         {
             if (BotOwner.AimingManager.CurrentAiming is BotAimingClass aimClass &&
-                aimClass.AimStatus_0 != AimStatus.NoTarget)
+                aimClass.aimStatus_0 != AimStatus.NoTarget)
             {
-                // Should prevent bots jerking their look point when losing aiming status
-                Bot.Steering.LookToDirection(Bot.LookDirection);
-
-                aimClass.AimStatus_0 = AimStatus.NoTarget;
-                TurningWeaponToAimPoint = false;
-                _lastAimEnemy = null;
+                aimClass.aimStatus_0 = AimStatus.NoTarget;
             }
         }
 

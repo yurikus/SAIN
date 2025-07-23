@@ -14,25 +14,22 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public EnemyToggleEventTimeTracked OnSearch { get; }
         public EnemyToggleEventTimeTracked OnEnemyCanShootChanged { get; }
 
-        public event Action<Enemy> OnEnemyInvalid;
         public event Action<Enemy> OnEnemyLocationsSearched;
         public event Action<Enemy> OnFirstSeen;
         public event Action<Enemy> OnEnemyShot;
         public event Action<Enemy> OnBeingShotByEnemy;
         public event Action<Enemy, EnemyPlace> OnPositionUpdated;
         public event Action<Enemy, SAINSoundType, bool, EnemyPlace> OnEnemyHeard;
-        public event Action<Enemy, NavMeshPathStatus> OnPathUpdated;
-        public event Action<Enemy, EEnemyAction> OnVulnerableStateChanged;
         public event Action<Enemy, ETagStatus> OnHealthStatusChanged;
 
-        public EnemyEvents(Enemy enemy) : base(enemy)
+        public EnemyEvents(EnemyData enemy) : base(enemy)
         {
-            OnEnemyLineOfSightChanged = new EnemyToggleEventTimeTracked(enemy, false);
-            OnEnemyKnownChanged = new EnemyToggleEventTimeTracked(enemy, false);
-            OnActiveThreatChanged = new EnemyToggleEventTimeTracked(enemy, false);
-            OnVisionChange = new EnemyToggleEventTimeTracked(enemy, false);
-            OnSearch = new EnemyToggleEventTimeTracked(enemy, false);
-            OnEnemyCanShootChanged = new EnemyToggleEventTimeTracked(enemy, false);
+            OnEnemyLineOfSightChanged = new EnemyToggleEventTimeTracked(enemy.Enemy, false);
+            OnEnemyKnownChanged = new EnemyToggleEventTimeTracked(enemy.Enemy, false);
+            OnActiveThreatChanged = new EnemyToggleEventTimeTracked(enemy.Enemy, false);
+            OnVisionChange = new EnemyToggleEventTimeTracked(enemy.Enemy, false);
+            OnSearch = new EnemyToggleEventTimeTracked(enemy.Enemy, false);
+            OnEnemyCanShootChanged = new EnemyToggleEventTimeTracked(enemy.Enemy, false);
             CanEverTick = false;
         }
 
@@ -45,8 +42,7 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public override void Dispose()
         {
             var player = EnemyPlayer;
-            if (player != null)
-                player.BeingHitAction -= enemyHit;
+            if (player != null) player.BeingHitAction -= enemyHit;
             base.Dispose();
         }
 
@@ -57,13 +53,8 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
 
         public void LastKnownUpdated(EnemyPlace place)
         {
-            OnEnemyKnownChanged.CheckToggle(true);
             OnPositionUpdated?.Invoke(Enemy, place);
-        }
-
-        public void SetEnemyAsInvalid()
-        {
-            OnEnemyInvalid?.Invoke(Enemy);
+            OnEnemyKnownChanged.CheckToggle(true);
         }
 
         public void ShotByEnemy()
@@ -74,16 +65,6 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public void HealthStatusChanged(ETagStatus status)
         {
             OnHealthStatusChanged?.Invoke(Enemy, status);
-        }
-
-        public void EnemyVulnerableChanged(EEnemyAction action)
-        {
-            OnVulnerableStateChanged?.Invoke(Enemy, action);
-        }
-
-        public void PathUpdated(NavMeshPathStatus status)
-        {
-            OnPathUpdated?.Invoke(Enemy, status);
         }
 
         public void EnemyFirstSeen()

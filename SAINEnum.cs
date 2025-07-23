@@ -4,12 +4,10 @@
     {
         None,
         Retreat,
-        RunToCover,
         Search,
-        HoldInCover,
         RunAway,
         DogFight,
-        MoveToCover,
+        SeekCover,
         StandAndShoot,
         ThrowGrenade,
         ShiftCover,
@@ -24,7 +22,7 @@
         DebugNoDecision
     }
 
-    public enum ESelfDecision
+    public enum ESelfActionType
     {
         None = 0,
         Reload = 1,

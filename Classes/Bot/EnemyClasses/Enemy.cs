@@ -1,17 +1,15 @@
 ﻿using EFT;
+using SAIN.Classes.Transform;
 using SAIN.Components;
 using SAIN.Components.BotComponentSpace.Classes.EnemyClasses;
 using SAIN.Components.PlayerComponentSpace;
-using SAIN.Components.PlayerComponentSpace.PersonClasses;
 using SAIN.Helpers;
 using SAIN.Models.Enums;
-using SAIN.Preset;
 using SAIN.Preset.GlobalSettings;
+using SAIN.Types.Jobs;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.UIElements;
-using static UnityEngine.UIElements.UIR.Implementation.UIRStylePainter;
 
 namespace SAIN.SAINComponent.Classes.EnemyClasses
 {
@@ -22,12 +20,29 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         ShallDogFight,
     }
 
-    public class Enemy : BotBase
+    public class Enemy : BotBase, ISPlayer
     {
+        public Vector3 NavMeshPosition => EnemyTransform.NavData.Position;
+
+        /// <summary>
+        /// Enemy player to ProfileId player
+        /// </summary>
+        public float GetDistanceToPlayer(string ProfileId)
+        {
+            return EnemyPlayerComponent.GetDistanceToPlayer(ProfileId);
+        }
+        
+        /// <summary>
+        /// Enemy player to ProfileId player
+        /// </summary>
+        public bool IsPlayerInRange(string ProfileId, float maxDistance, out float playerDistance)
+        {
+            playerDistance = GetDistanceToPlayer(ProfileId);
+            return playerDistance <= maxDistance;
+        }
+
         public override void ManualUpdate()
         {
-            IsCurrentEnemy = Bot.CurrentTarget.CurrentTargetEnemy == this;
-
             CalcFrequencyCoef();
             UpdateDistAndDirection();
             UpdateSniperStatus();
@@ -42,8 +57,8 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
 
             if (IsCurrentEnemy && GetVisibilePathPoint(out Vector3 point))
             {
-                DebugGizmos.Sphere(point, 0.06f, Color.red, 0.02f);
-                DebugGizmos.Line(point, Bot.Transform.HeadPosition, Color.red, 0.015f, 0.02f);
+                DebugGizmos.DrawSphere(point, 0.06f, Color.red, 0.02f);
+                DebugGizmos.DrawLine(point, Bot.Transform.EyePosition, Color.red, 0.015f, 0.02f);
             }
 
             base.ManualUpdate();
@@ -54,13 +69,25 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public string EnemyName { get; }
         public string EnemyProfileId { get; }
         public PlayerComponent EnemyPlayerComponent { get; }
-        public PersonClass EnemyPerson { get; }
-        public IPlayer EnemyIPlayer { get; private set; }
         public Player EnemyPlayer { get; private set; }
-        public PersonTransformClass EnemyTransform { get; }
+        public PlayerTransformClass EnemyTransform { get; }
         public OtherPlayerData EnemyPlayerData { get; }
         public bool IsAI => EnemyPlayer.IsAI;
         public bool IsZombie => EnemyPlayer.UsedSimplifiedSkeleton;
+
+        /// <summary>
+        /// Does this enemy have a usable firearm
+        /// </summary>
+        /// <returns></returns>
+        public bool IsShooter()
+        {
+            return !IsZombie && EnemyPlayer.HandsController is Player.FirearmController;
+        }
+
+        public bool IsSamePlayer(string profileId)
+        {
+            return EnemyProfileId == profileId;
+        }
 
         public EnemyEvents Events { get; }
         public EnemyKnownPlaces KnownPlaces { get; private set; }
@@ -71,13 +98,13 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public EnemyAim Aim { get; }
         public EnemyHearing Hearing { get; }
 
-        public bool IsCurrentEnemy { get; private set; }
+        public bool IsCurrentEnemy => Bot.EnemyController.GoalEnemy == this;
+
         public float RealDistance => EnemyPlayerData.DistanceData.Distance;
         public bool IsSniper { get; private set; }
         public Vector3? VisiblePathPoint { get; private set; }
         public float VisiblePathPointDistanceToBot { get; private set; }
         public float VisiblePathPointDistanceToEnemyLastKnown { get; private set; }
-        public int? VisiblePathCornerIndex { get; private set; }
         public float? VisiblePathPointSignedAngle { get; private set; }
 
         public Vector3? SuppressionTarget {
@@ -101,24 +128,10 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         }
 
         public bool EnemyKnown => Events.OnEnemyKnownChanged.Value;
-        public bool EnemyNotLooking => IsVisible && !Status.EnemyLookingAtMe && !Status.ShotAtMeRecently;
+        public bool EnemyNotLooking => IsVisible && !Status.EnemyLookAtMe && !Status.ShotAtMeRecently;
         public bool WasValid => ValidChecker.WasValid;
 
-        public Vector3? CenterMass {
-            get
-            {
-                if (EnemyIPlayer == null)
-                {
-                    return null;
-                }
-                if (_nextGetCenterTime < Time.time)
-                {
-                    _nextGetCenterTime = Time.time + 0.05f;
-                    _centerMass = new Vector3?(FindCenterMass());
-                }
-                return _centerMass;
-            }
-        }
+        public Vector3 CenterMass => FindCenterMass(EnemyPlayerComponent);
 
         public HashSet<EEnemyTag> Tags { get; } = [];
 
@@ -129,34 +142,9 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public EPathDistance EPathDistance => Path.EPathDistance;
         public Vector3? LastKnownPosition => KnownPlaces.LastKnownPosition;
 
-        public Vector3 EnemyMoveDirection {
-            get
-            {
-                if (_nextCalcMoveDirTime < Time.time)
-                {
-                    _nextCalcMoveDirTime = Time.time + 0.1f;
-                    Vector2 moveDirV2 = EnemyPlayer.MovementContext.MovementDirection;
-                    Vector3 moveDirection = new(moveDirV2.x, 0, moveDirV2.y);
-                    if (EnemyTransform.VelocityMagnitudeNormal > 0.01f)
-                    {
-                        LastMoveDirection = moveDirection;
-                        if (EnemyPlayer.IsSprintEnabled)
-                        {
-                            LastSprintDirection = moveDirection;
-                        }
-                    }
-                    _moveDirection = moveDirection;
-                }
-                return _moveDirection;
-            }
-        }
-
-        public Vector3 LastMoveDirection { get; private set; }
-        public Vector3 LastSprintDirection { get; private set; }
         public Vector3 EnemyPosition => EnemyTransform.Position;
         public Vector3 EnemyDirection => EnemyPlayerData.DistanceData.Direction;
         public Vector3 EnemyDirectionNormal => EnemyPlayerData.DistanceData.DirectionNormal;
-        public Vector3 EnemyHeadPosition => EnemyTransform.HeadPosition;
 
         public float TimeSinceLastKnownUpdated => KnownPlaces.TimeSinceLastKnownUpdated;
         public bool InLineOfSight => Vision.InLineOfSight;
@@ -165,7 +153,7 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public bool Seen => Vision.Seen;
         public bool Heard => Hearing.Heard;
 
-        public bool EnemyLookingAtMe => Status.EnemyLookingAtMe;
+        public bool EnemyLookingAtMe => Status.EnemyLookAtMe;
         public float TimeSinceSeen => Vision.TimeSinceSeen;
         public float TimeSinceHeard => Hearing.TimeSinceHeard;
         public float UpdateFrequencyCoef { get; private set; }
@@ -178,30 +166,43 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         private const float ENEMY_UPDATEFREQUENCY_MIN_DIST = 50f;
         private const float SQUADREPORT_SIGHT_INTERVAL = 0.5f;
 
+        public static bool IsEnemyActive(Enemy enemy)
+        {
+            if (enemy == null) return false;
+            if (!enemy.PlayerComponent.IsActive) return false;
+            if (enemy.IsAI)
+            {
+                BotOwner enemyBotOwner = enemy.EnemyPlayerComponent.BotOwner;
+                if (enemyBotOwner == null) return false;
+                if (enemyBotOwner.BotState != EBotState.Active) return false;
+                if (enemyBotOwner.StandBy.StandByType != BotStandByType.active) return false;
+            }
+            return true;
+        }
+
         public Enemy(BotComponent bot, PlayerComponent enemyComponent, EnemyInfo enemyInfo) : base(bot)
         {
             EnemyPlayerComponent = enemyComponent;
-            EnemyIPlayer = enemyComponent.IPlayer;
             EnemyPlayer = enemyComponent.Player;
-            EnemyPerson = enemyComponent.Person;
             EnemyTransform = enemyComponent.Transform;
-            EnemyName = $"{enemyComponent.Name} ({enemyComponent.Person.Nickname})";
+            EnemyName = $"{enemyComponent.Name} ({enemyComponent.Player.Profile.Nickname})";
             EnemyInfo = enemyInfo;
             EnemyProfileId = enemyComponent.ProfileId;
 
             EnemyPlayerData = bot.PlayerComponent.OtherPlayersData.DataDictionary[enemyComponent.ProfileId];
 
-            Events = new EnemyEvents(this);
+            var _enemyData = new EnemyData(this);
+            Events = new EnemyEvents(_enemyData);
             Events.OnEnemyKnownChanged.OnToggle += OnEnemyKnownChanged;
-            ActiveThreatChecker = new EnemyActiveThreatChecker(this);
-            ValidChecker = new EnemyValidChecker(this);
-            KnownChecker = new EnemyKnownChecker(this);
-            Status = new SAINEnemyStatus(this);
-            Vision = new EnemyVisionClass(this);
-            Path = new SAINEnemyPath(this);
-            KnownPlaces = new EnemyKnownPlaces(this);
-            Aim = new EnemyAim(this);
-            Hearing = new EnemyHearing(this);
+            ActiveThreatChecker = new EnemyActiveThreatChecker(_enemyData);
+            ValidChecker = new EnemyValidChecker(_enemyData);
+            KnownChecker = new EnemyKnownChecker(_enemyData);
+            Status = new SAINEnemyStatus(_enemyData);
+            Vision = new EnemyVisionClass(_enemyData);
+            Path = new SAINEnemyPath(_enemyData);
+            KnownPlaces = new EnemyKnownPlaces(_enemyData);
+            Aim = new EnemyAim(_enemyData);
+            Hearing = new EnemyHearing(_enemyData);
 
             UpdateDistAndDirection();
         }
@@ -243,7 +244,6 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
                 ClearVisiblePathPoint();
                 IsSniper = false;
                 FirstContactReported = false;
-                IsCurrentEnemy = false;
             }
         }
 
@@ -268,11 +268,6 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             }
             distToBot = (visPathPoint.Value - headPosition).magnitude;
             distToEnemy = (visPathPoint.Value - lastKnown.Value).magnitude;
-        }
-
-        public void SetIsCurrentEnemy(bool value)
-        {
-            IsCurrentEnemy = value;
         }
 
         public bool GetVisibilePathPoint(out Vector3 pathPoint)
@@ -301,24 +296,32 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             _visPathPointIsCorner = false;
             VisiblePathPoint = null;
             VisiblePathPointSignedAngle = null;
-            VisiblePathCornerIndex = null;
             VisiblePathPointDistanceToBot = float.MaxValue;
             VisiblePathPointDistanceToEnemyLastKnown = float.MaxValue;
         }
 
-        public void SetLastVisiblePathPoint(Vector3 Point, int CornerIndex)
+        public void SetLastVisiblePathPoint(BotVisiblePathNode node)
         {
             _visPathPointIsCorner = false;
-            VisiblePathPoint = Point;
-            VisiblePathCornerIndex = CornerIndex;
-            Vector3? LastKnown = LastKnownPosition;
+            VisiblePathPoint = node.Point;
             UpdateVisiblePathPointDist(Bot.Transform.EyePosition);
+            if (node.CornerStartIndex == node.CornerEndIndex)
+            {
+                VisiblePathPointSignedAngle = null;
+                return;
+            }
+            Vector3? LastKnown = LastKnownPosition;
             if (LastKnown != null)
             {
                 Vector3 botPosition = Bot.Position;
                 Vector3 botEyePosition = Bot.Transform.EyePosition;
                 botPosition.y = botEyePosition.y;
-                VisiblePathPointSignedAngle = Vector.FindFlatSignedAngle(Point, LastKnown.Value, botPosition);
+
+                //Vector3 otherPoint = point.Point + node.DirectionToCornerNormal * VisiblePathPointDistanceToBot;
+                Vector3 cornerA = Path.PathCorners[node.CornerStartIndex];
+                Vector3 cornerB = Path.PathCorners[node.CornerEndIndex];
+                DebugGizmos.DrawLine(cornerA, cornerB, Color.yellow, 0.05f, 1f);
+                VisiblePathPointSignedAngle = Vector.FindFlatSignedAngle(cornerA, cornerB, botPosition);
             }
         }
 
@@ -326,7 +329,6 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         {
             _visPathPointIsCorner = true;
             VisiblePathPoint = LastCorner;
-            VisiblePathCornerIndex = CornerIndex;
             VisiblePathPointSignedAngle = null;
             UpdateVisiblePathPointDist(Bot.Transform.EyePosition);
         }
@@ -465,11 +467,10 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             }
         }
 
-        private Vector3 FindCenterMass()
+        private static Vector3 FindCenterMass(PlayerComponent playerComp)
         {
-            PlayerComponent enemy = EnemyPlayerComponent;
-            Vector3 headPos = enemy.Player.MainParts[BodyPartType.head].Position;
-            Vector3 floorPos = enemy.Position;
+            Vector3 headPos = playerComp.Player.MainParts[BodyPartType.head].Position;
+            Vector3 floorPos = playerComp.Position;
             Vector3 centerMass = Vector3.Lerp(headPos, floorPos, SAINPlugin.LoadedPreset.GlobalSettings.Aiming.CenterMassVal);
             return centerMass;
         }
@@ -477,6 +478,11 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         public void UpdateLastSeenPosition(Vector3 position)
         {
             var place = KnownPlaces.UpdateSeenPlace(position);
+            if (place == null)
+            {
+                Logger.LogError($"Failed to update last seen position for {EnemyName} at {position}");
+                return;
+            }
             Bot.Squad.SquadInfo?.ReportEnemyPosition(this, place, true);
         }
 
@@ -515,14 +521,10 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         private EnemyActiveThreatChecker ActiveThreatChecker { get; }
         private EnemyValidChecker ValidChecker { get; }
 
-        private Vector3 _moveDirection;
-        private float _nextCalcMoveDirTime;
         private bool _visPathPointIsCorner;
         public float NextCheckFlashLightTime;
         private float _nextUpdateCoefTime;
         private bool _hasBeenActive;
-        private Vector3? _centerMass;
-        private float _nextGetCenterTime;
         private float _nextReportSightTime;
         private float _timeLastActive;
     }

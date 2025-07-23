@@ -6,6 +6,7 @@ using UnityEngine;
 
 namespace SAIN.SAINComponent.Classes.Decision
 {
+   
     public class SelfActionDecisionClass : BotBase
     {
         public SelfActionDecisionClass(BotComponent sain) : base(sain)
@@ -13,13 +14,13 @@ namespace SAIN.SAINComponent.Classes.Decision
             CanEverTick = false;
         }
 
-        public ESelfDecision CurrentSelfAction => Bot.Decision.CurrentSelfDecision;
+        public ESelfActionType CurrentSelfAction => Bot.Decision.CurrentSelfDecision;
 
-        public bool GetDecision(out ESelfDecision Decision, Enemy enemy)
+        public bool GetDecision(out ESelfActionType Decision, Enemy enemy)
         {
             if (enemy == null)
             {
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 return false;
             }
 
@@ -34,13 +35,13 @@ namespace SAIN.SAINComponent.Classes.Decision
             }
             if (botOwner.ShootData.Shooting)
             {
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 return false;
             }
             if (CheckDoReload(enemy, Bot))
             {
-                botOwner.ShootData.BlockFor(0.7f);
-                Decision = ESelfDecision.Reload;
+                botOwner.ShootData.BlockFor(1.5f);
+                Decision = ESelfActionType.Reload;
                 return true;
             }
             return StartBotHeal(ref Decision);
@@ -56,10 +57,14 @@ namespace SAIN.SAINComponent.Classes.Decision
             if (Time.time - _lastReloadTime < 1f)
                 return false;
 
+            if (Player.HandsController is Player.FirearmController firearmController &&
+                (firearmController.IsInReloadOperation() || firearmController.IsInInteraction()))
+            {
+                return false;
+            }
+
             BotOwner botOwner = bot.BotOwner;
             if (botOwner.Medecine?.Using == true) return false;
-            if (Player?.HandsController is Player.FirearmController firearmController && firearmController.IsInReloadOperation())
-                return false;
 
             var weaponManager = botOwner.WeaponManager;
             if (weaponManager == null) return false;
@@ -94,29 +99,41 @@ namespace SAIN.SAINComponent.Classes.Decision
             if (botOwner.WeaponManager.Malfunctions.HaveMalfunction() && botOwner.WeaponManager.Malfunctions.MalfunctionType() != Weapon.EMalfunctionState.Misfire)
                 return false;
 
-            float ammoRatio = getAmmoRatio(reload);
-            if (CheckReloadRatiosCanReload(enemy, RELOAD_AMMORATIO_MIN_PEACE, RELOAD_AMMORATIO_MAX, ammoRatio))
+            _nextGetRatioTime = Time.time + 0.025f;
+            _ammoRatio = getAmmoRatio(reload);
+
+            if (CheckReloadRatiosCanReload(enemy, RELOAD_AMMORATIO_MIN_PEACE, RELOAD_AMMORATIO_MAX, _ammoRatio))
             {
-                botOwner.ShootData.EndShoot();
-                if (reload.CanReload(true, out var MagazineItemClass, out var list))
+                if (TryReload(botOwner, reload))
                 {
-                    reload.Reloading = true;
-                    _lastReloadTime = Time.time;
-                    if (MagazineItemClass != null)
-                    {
-                        reload.ReloadMagazine(MagazineItemClass);
-                    }
-                    else if (list != null && list.Count > 0)
-                    {
-                        reload.ReloadAmmo(list);
-                    }
                     return true;
                 }
-                if (ammoRatio <= 0 && enemy != null && enemy.IsVisible && enemy.RealDistance < 10f && !weaponManager.Selector.TryChangeWeapon(true) && weaponManager.Selector.CanChangeToMeleeWeapons)
+                if (enemy != null && enemy.IsVisible && enemy.RealDistance < 10f && !weaponManager.Selector.TryChangeWeapon(true) && weaponManager.Selector.CanChangeToMeleeWeapons)
                 {
                     weaponManager.Selector.ChangeToMelee();
                 }
             }
+            return false;
+        }
+
+        private bool TryReload(BotOwner botOwner, BotReload reload)
+        {
+            if (reload.CanReload(true, out var MagazineItemClass, out var list))
+            {
+                botOwner.ShootData.EndShoot();
+                reload.Reloading = true;
+                _lastReloadTime = Time.time;
+                if (MagazineItemClass != null)
+                {
+                    reload.ReloadMagazine(MagazineItemClass);
+                }
+                else if (list != null && list.Count > 0)
+                {
+                    reload.ReloadAmmo(list);
+                }
+                return true;
+            }
+
             return false;
         }
 
@@ -137,27 +154,26 @@ namespace SAIN.SAINComponent.Classes.Decision
                     return false;
                 }
 
-                if (!CheckReloadByAmmoRemaining(enemy, ammoRatio))
-                {
-                    return false;
-                }
-                // TODO: Test to see if this is too much and makes bots not reload often enough
-                //foreach (var knownEnemy in bot.EnemyController.EnemyLists.KnownEnemies)
+                //if (!CheckReloadByAmmoRemaining(enemy, ammoRatio))
                 //{
-                //    if (!CheckReloadByAmmoRemaining(knownEnemy, ammoRatio))
-                //    {
-                //        return false;
-                //    }
+                //    return false;
                 //}
+                // TODO: Test to see if this is too much and makes bots not reload often enough
+                foreach (var knownEnemy in enemy.Bot.EnemyController.KnownEnemies)
+                {
+                    if (!CheckReloadByAmmoRemaining(knownEnemy, ammoRatio))
+                    {
+                        return false;
+                    }
+                }
             }
             return true;
         }
 
-        private bool StartBotHeal(ref ESelfDecision Decision)
+        private bool StartBotHeal(ref ESelfActionType Decision)
         {
             if (_nextCheckHealTime < Time.time)
             {
-                // Solarint - Should fixed bots insta-healing when shot. TODO: Make these config variables.
                 const float TimeSinceShotToBlockHeal = 0.5f;
                 float TimeSinceShot = Bot.Medical.TimeSinceShot;
                 if (TimeSinceShot < TimeSinceShotToBlockHeal)
@@ -165,20 +181,25 @@ namespace SAIN.SAINComponent.Classes.Decision
                     _nextCheckHealTime = Time.time + 0.2f;
                     return false;
                 }
-                _nextCheckHealTime = Time.time + 1f;
+                _nextCheckHealTime = Time.time + 2f;
                 if (startUseStims())
                 {
-                    Decision = ESelfDecision.Stims;
+                    Decision = ESelfActionType.Stims;
                     return true;
                 }
                 if (startFirstAid())
                 {
-                    Decision = ESelfDecision.FirstAid;
+                    Decision = ESelfActionType.FirstAid;
                     return true;
                 }
-                if (Bot.Medical.Surgery.AreaClearForSurgery)
+                //if (Bot.Medical.TryUseMedItem())
+                //{
+                //    Decision = ESelfActionType.FirstAid;
+                //    return true;
+                //}
+                if (Bot.Medical.Surgery.CheckCanStartUsingKit())
                 {
-                    Decision = ESelfDecision.Surgery;
+                    Decision = ESelfActionType.Surgery;
                     return true;
                 }
             }
@@ -187,30 +208,31 @@ namespace SAIN.SAINComponent.Classes.Decision
 
         private float _nextCheckHealTime;
 
-        private bool CheckContinueSelfAction(out ESelfDecision Decision, Enemy enemy)
+        private bool CheckContinueSelfAction(out ESelfActionType Decision, Enemy enemy)
         {
-            Decision = ESelfDecision.None;
+            Decision = ESelfActionType.None;
             switch (CurrentSelfAction)
             {
-                case ESelfDecision.FirstAid:
+                case ESelfActionType.FirstAid:
                     return checkContinueFirstAid(_timeSinceChangeDecision, out Decision, enemy);
 
-                case ESelfDecision.Reload:
+                case ESelfActionType.Reload:
                     if (checkContinueReload(_timeSinceChangeDecision, enemy))
                     {
-                        Decision = ESelfDecision.Reload;
+                        Decision = ESelfActionType.Reload;
+                        BotOwner.ShootData.BlockFor(0.1f);
                         return true;
                     }
                     return false;
 
-                case ESelfDecision.Surgery:
+                case ESelfActionType.Surgery:
                     return checkContinueSurgery(out Decision);
 
-                case ESelfDecision.Stims:
+                case ESelfActionType.Stims:
                     return checkContinueStims(_timeSinceChangeDecision, out Decision);
 
                 default:
-                    Decision = ESelfDecision.None;
+                    Decision = ESelfActionType.None;
                     return false;
             }
         }
@@ -218,8 +240,8 @@ namespace SAIN.SAINComponent.Classes.Decision
         private bool checkContinueReload(float timeSinceChange, Enemy enemy)
         {
             BotComponent bot = Bot;
-            if (bot.Decision.CurrentSelfDecision != ESelfDecision.Reload)
-                return false;
+            if (bot.Decision.CurrentSelfDecision != ESelfActionType.Reload) return false;
+            if (timeSinceChange < 0.75f) return true;
             BotWeaponManager weaponManager = bot.BotOwner.WeaponManager;
             if (weaponManager == null) return false;
             BotReload reload = weaponManager.Reload;
@@ -236,7 +258,7 @@ namespace SAIN.SAINComponent.Classes.Decision
                 enemy.IsVisible &&
                 Time.time - enemy.Vision.VisibleStartTime > 0.25f)
             {
-                reload.TryStopReload();
+                //reload.TryStopReload();
                 //if (this._nextPossibleTryStopReload < Time.time)
                 //{
                 //    this._nextPossibleTryStopReload = Time.time + 1f;
@@ -245,7 +267,7 @@ namespace SAIN.SAINComponent.Classes.Decision
                 //return false;
             }
 
-            reload.CheckReloadLongTime();
+            //reload.CheckReloadLongTime();
 
             if (timeSinceChange > 8f)
             {
@@ -255,57 +277,59 @@ namespace SAIN.SAINComponent.Classes.Decision
             return true;
         }
 
-        private bool checkContinueSurgery(out ESelfDecision Decision)
+        private bool checkContinueSurgery(out ESelfActionType Decision)
         {
             if (BotOwner?.Medecine == null)
             {
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 return false;
             }
-            if (Bot.Medical.Surgery.AreaClearForSurgery &&
+            var medical = Bot.Medical;
+            medical.Surgery.CheckAreaClearForSurgery();
+            if (medical.Surgery.AreaClearForSurgery &&
                 !checkDecisionTooLong())
             {
-                Decision = ESelfDecision.Surgery;
+                Decision = ESelfActionType.Surgery;
                 return true;
             }
             Bot.Medical.TryCancelHeal();
-            Decision = ESelfDecision.None;
+            Decision = ESelfActionType.None;
             return false;
         }
 
-        private bool checkContinueFirstAid(float timeSinceChange, out ESelfDecision Decision, Enemy enemy)
+        private bool checkContinueFirstAid(float timeSinceChange, out ESelfActionType Decision, Enemy enemy)
         {
             if (BotOwner?.Medecine == null)
             {
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 return false;
             }
             if (timeSinceChange > 6f)
             {
                 Bot.Medical.TryCancelHeal();
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 //TryFixBusyHands();
                 return false;
             }
-            Decision = ESelfDecision.FirstAid;
+            Decision = ESelfActionType.FirstAid;
             return true;
         }
 
-        private bool checkContinueStims(float timeSinceChange, out ESelfDecision Decision)
+        private bool checkContinueStims(float timeSinceChange, out ESelfActionType Decision)
         {
             if (BotOwner?.Medecine == null)
             {
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 return false;
             }
             if (timeSinceChange > 3f)
             {
                 Bot.Medical.TryCancelHeal();
                 //TryFixBusyHands();
-                Decision = ESelfDecision.None;
+                Decision = ESelfActionType.None;
                 return false;
             }
-            Decision = ESelfDecision.Stims;
+            Decision = ESelfActionType.Stims;
             return true;
         }
 
@@ -316,14 +340,12 @@ namespace SAIN.SAINComponent.Classes.Decision
             return Time.time - Bot.Decision.ChangeDecisionTime > 60f;
         }
 
-        public bool UsingMeds => BotOwner.Medecine?.Using == true && CurrentSelfAction != ESelfDecision.None;
+        public bool UsingMeds => BotOwner.Medecine?.Using == true && CurrentSelfAction != ESelfActionType.None;
 
-        public bool CanUseStims {
-            get
-            {
-                var stims = BotOwner.Medecine?.Stimulators;
-                return stims?.HaveSmt == true && Time.time - stims.LastEndUseTime > 3f && stims?.CanUseNow() == true && !Bot.Memory.Health.Healthy;
-            }
+        public bool GetCanUseStims()
+        {
+            var stims = BotOwner.Medecine?.Stimulators;
+            return stims?.HaveSmt == true && Time.time - stims.LastEndUseTime > 3f && stims?.CanUseNow() == true;
         }
 
         public bool CanUseFirstAid => BotOwner.Medecine?.FirstAid?.ShallStartUse() == true;
@@ -334,7 +356,7 @@ namespace SAIN.SAINComponent.Classes.Decision
 
         private bool startUseStims()
         {
-            if (!CanUseStims)
+            if (!GetCanUseStims())
             {
                 return false;
             }
@@ -350,7 +372,7 @@ namespace SAIN.SAINComponent.Classes.Decision
             {
                 return true;
             }
-            foreach (Enemy enemy in Bot.EnemyController.EnemyLists.KnownEnemies)
+            foreach (Enemy enemy in Bot.EnemyController.KnownEnemies)
                 if (!ShallUseStimsCheckEnemy(enemy))
                     return false;
             return true;
@@ -358,7 +380,7 @@ namespace SAIN.SAINComponent.Classes.Decision
 
         private bool startFirstAid()
         {
-            if (Bot.Medical.TimeSinceShot < 0.25f)
+            if (Bot.Medical.TimeSinceShot < 0.66f)
             {
                 return false;
             }
@@ -366,15 +388,7 @@ namespace SAIN.SAINComponent.Classes.Decision
             {
                 return false;
             }
-            if (Bot.Memory.Health.Healthy)
-            {
-                return false;
-            }
-            if (Bot.Decision.RunningToCover)
-            {
-                return true;
-            }
-            foreach (Enemy enemy in Bot.EnemyController.EnemyLists.KnownEnemies)
+            foreach (Enemy enemy in Bot.EnemyController.KnownEnemies)
                 if (!ShallFirstAidCheckEnemy(enemy))
                     return false;
 
@@ -483,7 +497,7 @@ namespace SAIN.SAINComponent.Classes.Decision
             const float RELOAD_AMMORATIO_UPPER_DIST_ENEMY_Far = 3f;
             const float RELOAD_AMMORATIO_UPPER_DIST_ENEMY_VeryFar = 3f;
 
-            const float RELOAD_AMMORATIO_MID = 0.4f;
+            const float RELOAD_AMMORATIO_MID = 0.5f;
             const float RELOAD_AMMORATIO_MID_TimeSinceSeen = 20f;
             const float RELOAD_AMMORATIO_MID_DIST_ENEMY_VeryClose = 60;
             const float RELOAD_AMMORATIO_MID_DIST_ENEMY_Close = 8f;
@@ -491,7 +505,7 @@ namespace SAIN.SAINComponent.Classes.Decision
             const float RELOAD_AMMORATIO_MID_DIST_ENEMY_Far = 2f;
             const float RELOAD_AMMORATIO_MID_DIST_ENEMY_VeryFar = 2f;
 
-            const float RELOAD_AMMORATIO_LOW = 0.2f;
+            const float RELOAD_AMMORATIO_LOW = 0.25f;
             const float RELOAD_AMMORATIO_LOW_TimeSinceSeen = 4f;
             const float RELOAD_AMMORATIO_LOW_DIST_ENEMY_VeryClose = 2f;
             const float RELOAD_AMMORATIO_LOW_DIST_ENEMY_Close = 2f;
@@ -501,11 +515,7 @@ namespace SAIN.SAINComponent.Classes.Decision
 
             const float RELOAD_AMMORATIO_MINIMUM_TIMESINCESEEN = 2f;
 
-            if (enemy.IsVisible)
-            {
-                return false;
-            }
-            if (!enemy.Seen)
+            if (enemy.Seen && enemy.TimeSinceSeen < 2f)
             {
                 return ammoRatio <= 0.6f;
             }
@@ -516,36 +526,30 @@ namespace SAIN.SAINComponent.Classes.Decision
                 return false;
             }
 
+            float timeSinceSeen = enemy.TimeSinceSeen;
+
             EPathDistance distance = enemy.EPathDistance;
 
             if (ammoRatio > RELOAD_AMMORATIO_UPPER)
             {
-                if (timesinceSeen > RELOAD_AMMORATIO_UPPER_TimeSinceSeen)
-                    return true;
                 switch (distance)
                 {
                     case EPathDistance.VeryClose:
-                        if (timesinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_VeryClose)
-                            return true;
-                        break;
+                        return false;
 
                     case EPathDistance.Close:
-                        if (timesinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_Close)
-                            return true;
-                        break;
+                        return false;
 
                     case EPathDistance.Mid:
-                        if (timesinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_Mid)
-                            return true;
-                        break;
+                        return false;
 
                     case EPathDistance.Far:
-                        if (timesinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_Far)
+                        if (timeSinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_Far)
                             return true;
                         break;
 
                     case EPathDistance.VeryFar:
-                        if (timesinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_VeryFar)
+                        if (timeSinceSeen > RELOAD_AMMORATIO_UPPER_DIST_ENEMY_VeryFar)
                             return true;
                         break;
                 }
@@ -553,53 +557,52 @@ namespace SAIN.SAINComponent.Classes.Decision
             }
             if (ammoRatio > RELOAD_AMMORATIO_MID)
             {
-                if (timesinceSeen > RELOAD_AMMORATIO_MID_TimeSinceSeen)
-                    return true;
                 return distance switch {
-                    EPathDistance.VeryClose => timesinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_VeryClose,
-                    EPathDistance.Close => timesinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_Close,
-                    EPathDistance.Mid => timesinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_Mid,
-                    EPathDistance.Far => timesinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_Far,
-                    EPathDistance.VeryFar => timesinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_VeryFar,
+                    EPathDistance.VeryClose => false,
+                    EPathDistance.Close => false,
+                    EPathDistance.Mid => timeSinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_Mid,
+                    EPathDistance.Far => timeSinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_Far,
+                    EPathDistance.VeryFar => timeSinceSeen > RELOAD_AMMORATIO_MID_DIST_ENEMY_VeryFar,
                     _ => false,
                 };
             }
 
+            if (!enemy.Seen && !enemy.Status.ShotAtMe && !enemy.Status.ShotMe)
+            {
+                return true;
+            }
+
             if (ammoRatio > RELOAD_AMMORATIO_LOW)
             {
-                if (enemy.TimeSinceSeen > RELOAD_AMMORATIO_LOW_TimeSinceSeen)
-                    return true;
                 switch (distance)
                 {
                     case EPathDistance.VeryClose:
-                        if (timesinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_VeryClose)
-                            return true;
-                        break;
+                        return false;
 
                     case EPathDistance.Close:
-                        if (timesinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_Close)
+                        if (timeSinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_Close)
                             return true;
                         break;
 
                     case EPathDistance.Mid:
-                        if (timesinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_Mid)
+                        if (timeSinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_Mid)
                             return true;
                         break;
 
                     case EPathDistance.Far:
-                        if (timesinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_Far)
+                        if (timeSinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_Far)
                             return true;
                         break;
 
                     case EPathDistance.VeryFar:
-                        if (timesinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_VeryFar)
+                        if (timeSinceSeen > RELOAD_AMMORATIO_LOW_DIST_ENEMY_VeryFar)
                             return true;
                         break;
                 }
                 return false;
             }
 
-            if (timesinceSeen > RELOAD_AMMORATIO_MINIMUM_TIMESINCESEEN)
+            if (timeSinceSeen > RELOAD_AMMORATIO_MINIMUM_TIMESINCESEEN)
             {
                 return true;
             }

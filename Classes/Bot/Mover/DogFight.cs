@@ -38,6 +38,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                 Bot.Mover.SetTargetMoveSpeed(1f);
                 Bot.Mover.Prone.SetProne(false);
                 BotOwner.WeaponManager.Melee.RunToEnemyUpdate();
+                Bot.Steering.TickPlayerSteering();
                 if (BotOwner.WeaponManager.Melee.ShallEndRun)
                 {
                     BotOwner.WeaponManager.Selector.TryChangeToMain();
@@ -59,31 +60,45 @@ namespace SAIN.SAINComponent.Classes.Mover
             }
 
             Bot.Mover.SetTargetMoveSpeed(Bot.Info.FileSettings.Move.STRAFE_SPEED);
+            Bot.Mover.ActivePath?.RequestEndSprint(ESprintUrgency.None, "dogfight");
 
-            if (HasEnemy && stopMoveToShoot(Enemy))
+            if (HasEnemy &&
+                Enemy.InLineOfSight &&
+                //Enemy.CanShoot &&
+                Status == EDogFightStatus.MovingToEnemy)
             {
                 Status = EDogFightStatus.Shooting;
-                Bot.Mover.StopMove(0f);
-                float timeAdd = 0.5f * UnityEngine.Random.Range(0.5f, 1.33f);
+                Bot.Mover.Stop();
+                float timeAdd = 0.25f * UnityEngine.Random.Range(0.66f, 1.33f);
                 Bot.Mover.Lean.HoldLean(timeAdd);
                 _updateDogFightTimer = Time.time + timeAdd;
                 return;
+            }
+
+            if (HasEnemy && !Enemy.InLineOfSight)
+            {
+                Bot.Mover.Lean.ResetHoldLean();
             }
 
             if (_updateDogFightTimer > Time.time)
             {
                 return;
             }
-            
-            Bot.Suppression.TrySuppressAnyEnemy(Enemy, Bot.EnemyController.EnemyLists.KnownEnemies);
 
+            //if (_backingUp && Bot.Mover.Moving)
+            //{
+            //    _updateDogFightTimer = Time.time + 0.1f;
+            //    return;
+            //}
             if (HasEnemy && BackUpFromEnemy(Enemy))
             {
+                _backingUp = true;
                 Status = EDogFightStatus.BackingUp;
                 float baseTime = Enemy.IsVisible ? 0.75f : 1f;
                 _updateDogFightTimer = Time.time + baseTime * UnityEngine.Random.Range(0.66f, 1.33f);
                 return;
             }
+            _backingUp = false;
 
             if (!aggressive)
             {
@@ -93,7 +108,7 @@ namespace SAIN.SAINComponent.Classes.Mover
 
             if (HasEnemy &&
                 canMoveToEnemy(Enemy) &&
-                Bot.Mover.GoToEnemy(Enemy, -1, false, false))
+                Bot.Mover.WalkToPointByWay(Enemy.Path.PathToEnemy))
             {
                 Bot.Mover.SetTargetMoveSpeed(0.9f);
                 Status = EDogFightStatus.MovingToEnemy;
@@ -113,16 +128,19 @@ namespace SAIN.SAINComponent.Classes.Mover
             //Enemy.CanShoot;
         }
 
+        private bool _backingUp;
+
         public bool BackUpFromEnemy(Enemy Enemy)
         {
             if (Enemy == null) return false;
+            if (!Bot.Transform.NavData.IsOnNavMesh) return false;
             if (findStrafePoint(out Vector3 backupPoint, Enemy))
             {
                 return true;
             }
             if (findStrafePoint2(out backupPoint, Enemy))
             {
-                return Bot.Mover.GoToPoint(backupPoint, out _, -1, false, true, false);
+                return Bot.Mover.WalkToPoint(backupPoint, false);
             }
             return false;
         }
@@ -132,10 +150,10 @@ namespace SAIN.SAINComponent.Classes.Mover
         private Vector3? findBackupTarget(Enemy Enemy)
         {
             if (Enemy != null && (
-                Enemy.Bot.BotOwner.WeaponManager.Reload.Reloading || 
-                !Enemy.Bot.BotOwner.WeaponManager.HaveBullets || 
-                !Enemy.Bot.BotOwner.Medecine?.Using == true || 
-                (Enemy.Seen && Enemy.TimeSinceSeen < _enemyTimeSinceSeenThreshold) || 
+                Enemy.Bot.BotOwner.WeaponManager.Reload.Reloading ||
+                !Enemy.Bot.BotOwner.WeaponManager.HaveBullets ||
+                !Enemy.Bot.BotOwner.Medecine?.Using == true ||
+                (Enemy.Seen && Enemy.TimeSinceSeen < _enemyTimeSinceSeenThreshold) ||
                 (!Enemy.Seen && Enemy.LastKnownPosition != null && Enemy.TimeSinceLastKnownUpdated < _enemyTimeSinceSeenThreshold)
                 ))
             {
@@ -156,7 +174,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             Vector3? target = findBackupTarget(Enemy);
             if (target != null)
             {
-                Vector3 BotPosition = Bot.Position;
+                Vector3 BotPosition = Bot.Transform.NavData.Position;
                 Vector3 targetDirection = target.Value - BotPosition;
                 targetDirection.y = 0;
                 Vector3 directionAwayFromTargetNormal = -Vector.NormalizeFastSelf(targetDirection);
@@ -171,7 +189,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                     if (NavMesh.SamplePosition(RandomBackupPoint, out NavMeshHit navMeshHit, 2f, -1) && (navMeshHit.position - BotPosition).sqrMagnitude > 1)
                     {
                         movePosition = navMeshHit.position;
-                        if (Bot.Mover.GoToPoint(movePosition, out _, -1, false, true, false))
+                        if (Bot.Mover.WalkToPoint(movePosition, false))
                         {
                             return true;
                         }
@@ -187,14 +205,14 @@ namespace SAIN.SAINComponent.Classes.Mover
             if (Enemy.Seen && Enemy.TimeSinceSeen < _enemyTimeSinceSeenThreshold * Random.Range(0.66f, 1.33f))
             {
                 Vector3? LastKnown = Enemy.LastKnownPosition;
-                if (LastKnown != null && NavMesh.SamplePosition(Bot.Position, out NavMeshHit Hit, 0.5f, -1))
+                if (LastKnown != null)
                 {
-                    Vector3 Origin = Hit.position;
-                    Vector3 direction = (Origin - LastKnown.Value).normalized;
+                    Vector3 botNavPos = Bot.Transform.NavData.Position;
+                    Vector3 direction = (botNavPos - LastKnown.Value).normalized;
                     Vector3 random = Random.onUnitSphere * Random.Range(1.25f, 2f);
                     random.y = 0f;
-                    Vector3 Point = Origin + (direction * Random.Range(1f, 2f)) + random;
-                    if (NavMesh.Raycast(Origin, Point, out NavMeshHit RaycastHit, -1))
+                    Vector3 Point = botNavPos + (direction * Random.Range(1f, 2f)) + random;
+                    if (NavMesh.Raycast(botNavPos, Point, out NavMeshHit RaycastHit, -1))
                     {
                         if (RaycastHit.distance <= 0.5f)
                         {

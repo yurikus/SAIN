@@ -1,4 +1,6 @@
-﻿using SAIN.Helpers;
+﻿using SAIN.Plugin;
+using SAIN.Preset;
+using SAIN.Preset.GlobalSettings;
 using SAIN.SAINComponent.Classes.EnemyClasses;
 using SAIN.Types.Jobs;
 using System;
@@ -6,127 +8,92 @@ using System.Collections;
 using System.Collections.Generic;
 using Unity.Collections;
 using UnityEngine;
-using UnityEngine.AI;
 
 namespace SAIN.Components
 {
     public class EnemyPathVisibilityRaycastJob : SainJobTemplate, IDisposable
     {
-        public EnemyPathVisibilityRaycastJob(MonoBehaviour botcontroller) : base("Path Visibility Job", botcontroller, true, 1f / 10f)
+        static EnemyPathVisibilityRaycastJob()
         {
+            PresetHandler.OnPresetUpdated += updateSettings;
+            updateSettings(PresetHandler.LoadedPreset);
         }
 
-        protected readonly List<NavMeshPathRaycastJob> RaycastJobs = [];
-        protected readonly List<RaycastJob> Jobs = [];
-
-        protected override IEnumerator PrimaryFunction()
+        private static void updateSettings(SAINPresetClass preset)
         {
-            CreateJobs();
-            int Total = Jobs.Count;
-            if (Total > 0)
-            {
-                //ScheduleJobs(Total);
-                yield return null;
-                ReadResults(Total);
-                Dispose();
-                // Logger.LogDebug($"Completed {Total}");
-            }
-            //int Total = RaycastJobs.Count;
-            //if (Total > 0)
-            //{
-            //    ScheduleJobs(Total);
-            //    yield return AwaitCompletion(Total);
-            //    ReadResults(Total);
-            //    Dispose();
-            //    // Logger.LogDebug($"Completed {Total}");
-            //}
+            _commandsPerJob = Mathf.RoundToInt(preset.GlobalSettings.Steering.PathVisionMinCommandsPerJob);
         }
 
-        private void ScheduleJobs(int Total)
-        {
-            //for (int i = 0; i < Total; i++)
-            //    RaycastJobs[i].RaycastJob.Schedule();
-            for (int i = 0; i < Total; i++)
-                Jobs[i].Schedule();
-        }
+        protected readonly List<PathVisionJob> VisionJobs = [];
+        protected readonly List<PathVisionJob> ShootJobs = [];
+        private float _nextVisionPathUpdateTime;
+        private const float VisionPathUpdateInterval = 1f / 20f;
+        private QueryParameters queryParams;
 
-        private void ReadResults(int Total)
-        {
-            for (int i = 0; i < Total; i++)
-            {
-                RaycastJob Job = Jobs[i];
-                Job.Complete();
-                NativeArray<RaycastHit> Hits = Job.Hits;
-                NativeArray<RaycastCommand> Commands = Job.Commands;
-                List<Vector3> Points = Job.Points;
+        private static int _commandsPerJob = 256;
 
-                //if (Points == null)
-                //{
-                //    Logger.LogWarning($"null points");
-                //    continue;
-                //}
-                //if (Points.Count != Hits.Length || Points.Count != Commands.Length || Commands.Length != Hits.Length)
-                //{
-                //    Logger.LogWarning($"P:[{Points.Count}] H:[{Hits.Length}] C:[{Commands.Length}]");
-                //}
-
-                if (SAINEnableClass.GetSAIN(Job.Owner?.AIData?.BotOwner, out BotComponent Bot))
-                {
-                    Enemy Enemy = Bot.EnemyController.GetEnemy(Job.Target?.ProfileId, false);
-                    if (Enemy != null)
-                    {
-                        bool PointFound = false;
-                        for (int j = Hits.Length - 1; j >= 0; j--)
-                        {
-                            if (Hits[j].collider == null)
-                            {
-                                Enemy.SetLastVisiblePathPoint(Points[j], j);
-                                PointFound = true;
-                                break;
-                            }
-                        }
-                        if (!PointFound)
-                        {
-                            Enemy.ClearVisiblePathPoint();
-                        }
-                    }
-                }
-                Points.Clear();
-            }
-        }
-
-        private void CreateJobs()
+        public EnemyPathVisibilityRaycastJob(MonoBehaviour botcontroller) : base("Path Visibility Job", botcontroller, true, 1f / 60f)
         {
             LayerMask HighPolyWithTerrain = LayerMaskClass.HighPolyWithTerrainMask;
             LayerMask DoorLayer = LayerMaskClass.DoorLayer;
             LayerMask Mask = HighPolyWithTerrain & ~(1 << DoorLayer);
-            foreach (BotComponent bot in SAINBotController.BotSpawnController.SAINBots)
+            queryParams = new(Mask, false, QueryTriggerInteraction.Ignore);
+        }
+
+        protected override IEnumerator PrimaryFunction()
+        {
+            HashSet<BotComponent> bots = SAINBotController.BotSpawnController.SAINBots;
+            CalcEnemyPaths(bots);
+            yield return null;
+            CreateJobs(bots);
+            if (VisionJobs.Count > 0)
+            {
+                ScheduleJobs(VisionJobs, _commandsPerJob);
+                yield return null;
+                ScheduleShootCommands();
+                if (ShootJobs.Count > 0)
+                {
+                    ScheduleJobs(ShootJobs, _commandsPerJob);
+                    yield return null;
+                    ReadResults();
+                }
+            }
+        }
+
+        private static void ScheduleJobs(List<PathVisionJob> jobs, int minCommandsPerJob = 256)
+        {
+            for (int i = 0; i < jobs.Count; i++)
+            {
+                PathVisionJob job = jobs[i];
+                job.Handle = RaycastCommand.ScheduleBatch(job.Commands, job.Hits, minCommandsPerJob);
+                jobs[i] = job;
+            }
+        }
+
+        private void CreateJobs(HashSet<BotComponent> bots)
+        {
+            foreach (BotComponent bot in bots)
             {
                 if (bot != null && bot.BotActive)
                 {
-                    foreach (Enemy enemy in bot.EnemyController.EnemiesArray)
+                    EnemyList knownEnemies = bot.EnemyController.KnownEnemies;
+                    if (knownEnemies.Count > 0)
                     {
-                        if (enemy == null) continue;
-                        if (enemy.EnemyKnown)
+                        Vector3 botPosition = bot.Transform.Position;
+                        Vector3 eyePosition = bot.Transform.EyePosition;
+                        Vector3 neutralViewPosition = new(botPosition.x, eyePosition.y, botPosition.z);
+                        foreach (Enemy enemy in bot.EnemyController.KnownEnemies)
                         {
-                            Vector3[] corners = enemy.Path.PathCorners;
-                            if (corners != null)
+                            int nodeCount = enemy.Path.AllPathNodeCount;
+                            if (nodeCount > 0)
                             {
-                                int cornerCount = corners.Length;
-                                if (cornerCount > 2 && enemy.Path.PathToEnemyStatus != NavMeshPathStatus.PathInvalid && enemy.Path.VisionPathPoints.Count > 0)
-                                {
-                                    enemy.Path.VisionPathPoints_Cache.AddRange(enemy.Path.VisionPathPoints);
-                                    RaycastJob job = new(enemy.Path.VisionPathPoints_Cache, bot.Transform.EyePosition, Mask, bot.Player, enemy.EnemyPlayer);
-                                    job.Schedule();
-                                    Jobs.Add(job);
-                                    //RaycastJobs.Add(NavMeshPathRaycastJob.Create([.. enemy.Path.VisionPathCheckPoints], 5, Mask, bot.Player, enemy.EnemyPlayer));
-                                    continue;
-                                }
-                                else if (cornerCount == 2)
-                                {
-                                    enemy.SetLastCornerAsVisiblePathPoint(corners[1], 1);
-                                    continue;
-                                }
+                                VisionJobs.Add(new(enemy.Path.AllPathNodes, nodeCount, neutralViewPosition, enemy, queryParams));
+                                continue;
+                            }
+                            if (enemy.Path.PathCorners.Length > 1)
+                            {
+                                enemy.SetLastCornerAsVisiblePathPoint(enemy.Path.PathCorners[1], 1);
+                                continue;
                             }
                             enemy.ClearVisiblePathPoint();
                         }
@@ -135,9 +102,125 @@ namespace SAIN.Components
             }
         }
 
+        private void ScheduleShootCommands()
+        {
+            for (int i = 0; i < VisionJobs.Count; i++)
+            {
+                PathVisionJob job = VisionJobs[i];
+                if (!job.Handle.IsCompleted)
+                {
+                    Logger.LogWarning("completing job!");
+                    job.Handle.Complete();
+                }
+                Enemy enemy = job.Enemy;
+                if (enemy.EnemyKnown)
+                {
+                    var Hits = job.Hits;
+                    //int lastVisibleIndex = 0;
+                    var nodes = enemy.Path.AllPathNodes;
+                    var visibleNodes = enemy.Path.VisibleNodes;
+                    visibleNodes.Clear();
+                    for (int j = 0; j < Hits.Length; j++)
+                    {
+                        BotVisiblePathNode node = nodes[j];
+                        if (Hits[j].collider == null)
+                        {
+                            node.Visible = true;
+                            visibleNodes.Add(node);
+                        }
+                        else
+                        {
+                            node.Visible = false;
+                        }
+                        nodes[j] = node;
+                    }
+                    if (visibleNodes.Count == 0)
+                    {
+                        if (enemy.Path.PathCorners.Length > 1)
+                        {
+                            enemy.SetLastCornerAsVisiblePathPoint(enemy.Path.PathCorners[1], 1);
+                        }
+                        else
+                        {
+                            Logger.LogDebug($"[{enemy.Bot.name}] No visible path point found for enemy {enemy.EnemyName}");
+                            enemy.ClearVisiblePathPoint();
+                        }
+                    }
+                    else
+                    {
+                        ShootJobs.Add(new(visibleNodes, enemy.Bot.Transform.WeaponRoot, enemy, queryParams));
+                    }
+                }
+                job.Hits.Dispose();
+                job.Commands.Dispose();
+            }
+            VisionJobs.Clear();
+        }
+
+        private void ReadResults()
+        {
+            for (int i = 0; i < ShootJobs.Count; i++)
+            {
+                PathVisionJob job = ShootJobs[i];
+                if (!job.Handle.IsCompleted)
+                {
+                    Logger.LogWarning("completing job!");
+                    job.Handle.Complete();
+                }
+
+                NativeArray<RaycastHit> hits = job.Hits;
+                Enemy enemy = job.Enemy;
+                if (enemy.EnemyKnown)
+                {
+                    var visibleNodes = enemy.Path.VisibleNodes;
+                    bool PointFound = false;
+                    for (int j = hits.Length - 1; j >= 0; j--)
+                    {
+                        BotVisiblePathNode node = visibleNodes[j];
+                        if (hits[j].collider == null)
+                        {
+                            enemy.SetLastVisiblePathPoint(node);
+                            PointFound = true;
+                            break;
+                        }
+                    }
+                    if (!PointFound)
+                    {
+                        if (visibleNodes.Count > 0)
+                        {
+                            enemy.SetLastVisiblePathPoint(visibleNodes[visibleNodes.Count - 1]);
+                        }
+                        else
+                        {
+                            enemy.ClearVisiblePathPoint();
+                            Logger.LogDebug($"[{enemy.Bot.name}] No shootable path point found for enemy {enemy.EnemyName}");
+                        }
+                    }
+                }
+                job.Hits.Dispose();
+                job.Commands.Dispose();
+            }
+            ShootJobs.Clear();
+        }
+
+        private static void CalcEnemyPaths(HashSet<BotComponent> bots)
+        {
+            PathVisibilityConfig config = new(GlobalSettingsClass.Instance.Steering);
+            foreach (BotComponent bot in bots)
+            {
+                if (bot != null && bot.BotActive)
+                {
+                    foreach (Enemy enemy in bot.EnemyController.KnownEnemies)
+                    {
+                        enemy.Path.CheckCalcPath(config);
+                    }
+                }
+            }
+        }
+
         protected override bool CanProceed()
         {
-            var bots = SAINBotController?.BotSpawnController?.BotDictionary;
+            var bots = SAINBotController?.BotSpawnController?.SAINBots;
             return bots != null && bots.Count > 0;
         }
 
@@ -146,13 +229,18 @@ namespace SAIN.Components
             return SAINGameWorld != null;
         }
 
+        public override void Stop()
+        {
+            Dispose();
+            base.Stop();
+        }
+
         public void Dispose()
         {
-            foreach (RaycastJob Job in Jobs)
-            {
-                Job.Dispose();
-            }
-            Jobs.Clear();
+            foreach (var Job in VisionJobs) Job.Dispose();
+            VisionJobs.Clear();
+            foreach (var job in ShootJobs) job.Dispose();
+            ShootJobs.Clear();
         }
     }
 }

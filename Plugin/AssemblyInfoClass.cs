@@ -17,11 +17,11 @@
 
         public const string SAINGUID = "me.sol.sain";
         public const string SAINName = "SAIN";
-        public const string SAINVersion = "4.0.3";
-        public const string SAINPresetVersion = "4.0.0";
+        public const string SAINVersion = "4.1.0";
+        public const string SAINPresetVersion = "4.1.0";
 
         public const string SPTGUID = "com.SPT.core";
-        public const string SPTVersion = "1.0.0.0";
+        public const string SPTVersion = "3.11.0";
 
         public const string BigBrainGUID = "xyz.drakia.bigbrain";
         public const string BigBrainVersion = "1.0.0";

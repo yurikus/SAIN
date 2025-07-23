@@ -1,7 +1,7 @@
 ﻿using EFT;
 using SAIN.Components.PlayerComponentSpace;
-using SAIN.Components.PlayerComponentSpace.PersonClasses;
 using SAIN.Helpers;
+using SAIN.Layers;
 using SAIN.Models.Enums;
 using SAIN.Preset.GlobalSettings;
 using SAIN.Preset.GlobalSettings.Categories;
@@ -19,22 +19,32 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
-using UnityEngine.AI;
-using UnityEngine.UIElements;
 
 namespace SAIN.Components
 {
-    public enum EBotActiveState
-    {
-        Active,
-        Combat,
-        Sleep,
-        Disposed,
-    }
+    //public enum EBotActiveState
+    //{
+    //    Active,
+    //    Combat,
+    //    Sleep,
+    //    Disposed,
+    //}
 
-    public class BotComponent : BotComponentBase
+    public class BotComponent : BotComponentBase, ISPlayer
     {
-        public void ActivateIfBotActive(BotOwner botOwner, PersonClass Person)
+        public Vector3 NavMeshPosition => Transform.NavData.Position;
+
+        public float GetDistanceToPlayer(string ProfileId)
+        {
+            return PlayerComponent.GetDistanceToPlayer(ProfileId);
+        }
+
+        public bool IsPlayerInRange(string ProfileId, float maxDistance, out float playerDistance)
+        {
+            return PlayerComponent.IsPlayerInRange(ProfileId, maxDistance, out playerDistance);
+        }
+
+        public void ActivateIfBotActive(BotOwner botOwner)
         {
             if (botOwner.BotState == EBotState.Active)
             {
@@ -48,15 +58,15 @@ namespace SAIN.Components
             {
                 return;
             }
-            PersonClass person = botOwner.GetComponent<PlayerComponent>()?.Person;
-            if (person == null)
+            var playerComponent = botOwner.GetComponent<PlayerComponent>();
+            if (playerComponent == null)
             {
                 Logger.LogError("Person Null");
                 return;
             }
             if (botOwner.BotState == EBotState.Active)
             {
-                if (InitializeBot(person))
+                if (InitializeBot(playerComponent, botOwner))
                 {
                     _Activated = true;
                     OnBotActivated?.Invoke(this);
@@ -65,6 +75,8 @@ namespace SAIN.Components
                 Dispose();
             }
         }
+
+        public IBotAction CurrentAction => BotActivation.CurrentAction;
 
         public bool IsInCombat => BotActivation.BotInCombat;
 
@@ -78,18 +90,12 @@ namespace SAIN.Components
         public bool BotInStandBy => BotActivation.BotInStandBy;
         public AILimitSetting CurrentAILimit => AILimit.CurrentAILimit;
 
-        public bool HasEnemy => EnemyController.GoalEnemy?.EnemyPerson.Active == true;
-        public bool HasLastEnemy => EnemyController.LastGoalEnemy?.EnemyPerson.Active == true;
-        public Enemy Enemy => HasEnemy ? EnemyController.GoalEnemy : null;
-        public Enemy LastEnemy => HasLastEnemy ? EnemyController.LastGoalEnemy : null;
-
-        public Vector3? CurrentTargetPosition => CurrentTarget.CurrentTargetPosition;
-        public Vector3? CurrentTargetDirection => CurrentTarget.CurrentTargetDirection;
-        public float CurrentTargetDistance => CurrentTarget.CurrentTargetDistance;
+        public bool HasEnemy => Enemy.IsEnemyActive(EnemyController.GoalEnemy);
+        public Enemy GoalEnemy => HasEnemy ? EnemyController.GoalEnemy : null;
 
         public BotGlobalEventsClass GlobalEvents { get; private set; }
         public BotBusyHandsDetector BusyHandsDetector { get; private set; }
-        public ShootDeciderClass Shoot { get; private set; }
+        public SAINShootData Shoot { get; private set; }
         public BotWeightManagement WeightManagement { get; private set; }
         public SAINBotMedicalClass Medical { get; private set; }
         public SAINActivationClass BotActivation { get; private set; }
@@ -116,24 +122,28 @@ namespace SAIN.Components
         public SAINDecisionClass Decision { get; private set; }
         public SAINCoverClass Cover { get; private set; }
         public SAINBotInfoClass Info { get; private set; }
-        public SAINSquadClass Squad { get; private set; }
+        public BotSquadContainer Squad { get; private set; }
         public SAINSelfActionClass SelfActions { get; private set; }
         public BotGrenadeManager Grenade { get; private set; }
         public SAINSteeringClass Steering { get; private set; }
         public AimClass Aim { get; private set; }
 
-        public bool IsDead => !Person.ActivationClass.IsAlive;
+        public bool IsDead => Player?.HealthController?.IsAlive != true;
         public bool GameEnding => BotActivation.GameEnding;
         public bool SAINLayersActive => BotActivation.SAINLayersActive;
 
         public float DistanceToAimTarget {
             get
             {
-                if (BotOwner.AimingManager.CurrentAiming != null)
+                //if (BotOwner.AimingManager.CurrentAiming != null)
+                //{
+                //    return BotOwner.AimingManager.CurrentAiming.LastDist2Target;
+                //}
+                if (EnemyController.GoalEnemy != null)
                 {
-                    return BotOwner.AimingManager.CurrentAiming.LastDist2Target;
+                    return EnemyController.GoalEnemy.KnownPlaces.BotDistanceFromLastKnown;
                 }
-                return CurrentTarget.CurrentTargetDistance;
+                return float.MaxValue;
             }
         }
 
@@ -165,7 +175,6 @@ namespace SAIN.Components
                     bool active = botOwner.BotState == EBotState.Active && player.HealthController.IsAlive;
                     if (active)
                     {
-                        Vision.BotLook.UpdateLook();
                         TickClassGroup(TickWhenActiveClasses, currentTime);
                     }
 
@@ -176,7 +185,7 @@ namespace SAIN.Components
                         handleDumbShit();
                     }
 
-                    bool inCombat = active && !inStandBy && SAINLayersActive && CurrentTarget.CurrentTargetEnemy != null;
+                    bool inCombat = active && !inStandBy && SAINLayersActive && GoalEnemy != null;
                     BotActivation.SetInCombat(inCombat);
                     if (inCombat)
                     {
@@ -188,10 +197,8 @@ namespace SAIN.Components
 
         private void DrawDebugGizmos()
         {
-            var enemy = CurrentTarget.CurrentTargetEnemy;
-            //DebugGizmos.Line(Transform.WeaponRoot, Transform.WeaponRoot + PlayerComponent.TargetLookDirection.normalized * 1.5f, Color.white, 0.06f, true, 0.02f);
-            DebugGizmos.Line(Transform.WeaponRoot, Transform.WeaponRoot + PlayerComponent.SmoothController.CurrentControlLookDirection, Color.yellow, 0.04f, 0.02f);
-            DebugGizmos.Line(Transform.WeaponRoot, Transform.WeaponRoot + LookDirection * 0.66f, Color.green, 0.02f, 0.02f);
+            DebugGizmos.DrawLine(Transform.WeaponRoot, Transform.WeaponRoot + PlayerComponent.CharacterController.CurrentControlLookDirection, Color.yellow, 0.04f, 0.02f);
+            DebugGizmos.DrawLine(Transform.WeaponRoot, Transform.WeaponRoot + LookDirection * 0.66f, Color.green, 0.02f, 0.02f);
         }
 
         private static void TickClassGroup(List<IBotClass> List, float CurrentTime)
@@ -207,12 +214,9 @@ namespace SAIN.Components
             }
         }
 
-        public bool InitializeBot(PersonClass person)
+        public bool InitializeBot(PlayerComponent playerComponent, BotOwner botOwner)
         {
-            if (!base.Init(person))
-            {
-                return false;
-            }
+            base.Init(playerComponent, botOwner);
             if (!CreateClasses())
             {
                 return false;
@@ -225,7 +229,7 @@ namespace SAIN.Components
             {
                 return false;
             }
-            if (!FinishInit())
+            if (!FinishInit(playerComponent))
             {
                 return false;
             }
@@ -241,10 +245,10 @@ namespace SAIN.Components
 
                 NoBushESP = gameObject.AddComponent<SAINNoBushESP>();
 
-                Squad = new SAINSquadClass(this);
+                Squad = new BotSquadContainer(this);
                 BusyHandsDetector = new BotBusyHandsDetector(this);
                 GlobalEvents = new BotGlobalEventsClass(this);
-                Shoot = new ShootDeciderClass(this);
+                Shoot = new SAINShootData(this);
                 WeightManagement = new BotWeightManagement(this);
                 Memory = new SAINMemoryClass(this);
                 BotStuck = new SAINBotUnstuckClass(this);
@@ -338,7 +342,7 @@ namespace SAIN.Components
         {
             try
             {
-                NoBushESP.Init(Person.AIInfo.BotOwner, this);
+                NoBushESP.Init(PlayerComponent.BotOwner, this);
             }
             catch (Exception ex)
             {
@@ -360,11 +364,11 @@ namespace SAIN.Components
             return true;
         }
 
-        private bool FinishInit()
+        private bool FinishInit(PlayerComponent playerComponent)
         {
             try
             {
-                if (!VerifyBrain(Person))
+                if (!VerifyBrain(playerComponent))
                 {
                     Logger.LogError("Init SAIN ERROR, Disposing...");
                     return false;
@@ -405,9 +409,9 @@ namespace SAIN.Components
             return true;
         }
 
-        private bool VerifyBrain(PersonClass person)
+        private bool VerifyBrain(PlayerComponent playerComp)
         {
-            string assignedBrainName = person?.AIInfo?.BotOwner?.Brain?.BaseBrain?.ShortName();
+            string assignedBrainName = playerComp.BotOwner?.Brain?.BaseBrain?.ShortName();
 
             if (Info.Profile.IsPMC)
             {
@@ -463,8 +467,8 @@ namespace SAIN.Components
                     defaultMoveSpeed = Player.MovementContext.MaxSpeed;
                     defaultSprintSpeed = Player.MovementContext.SprintSpeed;
                 }
-                Player.Grounder.enabled = Enemy == null;
-                if (Enemy != null)
+                Player.Grounder.enabled = GoalEnemy == null;
+                if (GoalEnemy != null)
                 {
                     Player.MovementContext.SetCharacterMovementSpeed(350, true);
                     Player.MovementContext.SprintSpeed = 50f;

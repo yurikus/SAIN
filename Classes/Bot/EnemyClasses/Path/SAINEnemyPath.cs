@@ -1,23 +1,67 @@
-﻿using SAIN.Helpers;
-using SAIN.Models.Enums;
+﻿using SAIN.Preset.GlobalSettings;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
 namespace SAIN.SAINComponent.Classes.EnemyClasses
 {
-    public struct PathSegment
+    public enum VisiblePathNodeState
     {
-        public Vector3 Corner;
-        public Vector3 EndPoint;
-        public Vector3 Direction;
-        public Vector3 DirectionNormal;
-        public float SegmentLength;
-        public int Index;
-        public List<Vector3> SegmentPoints;
+        NotSet,
+        NotChecked,
+        NotVisible,
+        Visible,
+        VisibleAndCanShoot,
     }
 
-    public class SAINEnemyPath(Enemy enemy) : EnemyBase(enemy), IBotEnemyClass
+    public readonly struct PathVisibilityConfig
+    {
+        public PathVisibilityConfig(SteeringSettings settings)
+        {
+            characterHeight = settings.characterHeight;
+            startHeight = settings.startHeight;
+            maxPathLength = settings.DistToCheckVision;
+            distanceBetweenPoints = settings.DistanceBetweenPoints;
+            stackHeight = Mathf.RoundToInt(settings.GeneratePointStackHeight);
+
+            height = characterHeight - startHeight;
+            startHeightOffset = Vector3.up * startHeight;
+            spacing = height / stackHeight;
+            heightStep = Vector3.up * spacing;
+        }
+
+        public readonly float characterHeight;
+        public readonly float startHeight;
+        public readonly Vector3 startHeightOffset;
+        public readonly float maxPathLength;
+        public readonly int stackHeight;
+        public readonly float height;
+        public readonly float spacing;
+        public readonly Vector3 heightStep;
+        public readonly float distanceBetweenPoints;
+    }
+
+    public struct BotVisiblePathNode
+    {
+        public BotVisiblePathNode(Vector3 point, int cornerStartIndex, int cornerEndIndex)
+        {
+            Point = point;
+            CornerStartIndex = cornerStartIndex;
+            CornerEndIndex = cornerEndIndex;
+        }
+
+        public BotVisiblePathNode()
+        {
+            Point = default;
+        }
+
+        public readonly Vector3 Point;
+        public bool Visible = false;
+        public readonly int CornerStartIndex;
+        public readonly int CornerEndIndex;
+    }
+
+    public class SAINEnemyPath(EnemyData enemy) : EnemyBase(enemy), IBotEnemyClass
     {
         public EPathDistance EPathDistance {
             get
@@ -43,37 +87,23 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             }
         }
 
-        private const float ENEMY_DISTANCE_VERYCLOSE = 10f;
-        private const float ENEMY_DISTANCE_CLOSE = 20f;
-        private const float ENEMY_DISTANCE_MID = 80f;
-        private const float ENEMY_DISTANCE_FAR = 150f;
+        private const float ENEMY_DISTANCE_VERYCLOSE = 8f;
+        private const float ENEMY_DISTANCE_CLOSE = 16f;
+        private const float ENEMY_DISTANCE_MID = 32f;
+        private const float ENEMY_DISTANCE_FAR = 64f;
 
         public float PathLength { get; private set; } = float.MaxValue;
 
         public float DistanceToEnemyPositionFromLastCorner { get; private set; }
 
-        public EnemyCornerDictionary EnemyCorners { get; private set; } = new EnemyCornerDictionary(enemy.Bot.Transform, enemy.BotOwner.WeaponRoot);
-
         public NavMeshPath PathToEnemy { get; } = new NavMeshPath();
-        public NavMeshPathStatus PathToEnemyStatus { get; private set; }
+        public NavMeshPathStatus PathToEnemyStatus => PathToEnemy.status;
+        public Vector3[] PathCorners => PathToEnemy.corners;
 
-        protected List<PathSegment> PathVisionSegments = [];
-        public Vector3[] PathCorners { get; private set; }
+        public BotVisiblePathNode[] AllPathNodes { get; } = new BotVisiblePathNode[512];
+        public List<BotVisiblePathNode> VisibleNodes { get; } = [];
 
-        /// <summary>
-        /// Ground Positions
-        /// </summary>
-        public List<Vector3> VisionPathCheckPoints { get; } = [];
-
-        /// <summary>
-        /// Raycast Positions
-        /// </summary>
-        public List<Vector3> VisionPathPoints { get; } = [];
-
-        /// <summary>
-        /// Raycast Positions Cached, this list is used by the job so it should not be altered here.
-        /// </summary>
-        public List<Vector3> VisionPathPoints_Cache { get; } = [];
+        public int AllPathNodeCount { get; private set; } = 0;
 
         public override void Init()
         {
@@ -89,44 +119,29 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             }
         }
 
-        public override void ManualUpdate()
-        {
-            CheckCalcPath();
-            base.ManualUpdate();
-        }
-
         public override void Dispose()
         {
             Enemy.Events.OnEnemyKnownChanged.OnToggle -= OnEnemyKnownChanged;
+            Clear();
             base.Dispose();
         }
 
-        public void CheckCalcPath()
+        public void CheckCalcPath(PathVisibilityConfig pathVisibilityConfig)
         {
-            if (!ShallCalcNewPath())
+            if (ShallCalcNewPath())
             {
-                return;
+                Vector3 enemyPosition = Enemy.KnownPlaces.LastKnownPosition.Value;
+                PathToEnemy.ClearCorners();
+                NavMesh.CalculatePath(Bot.Position, enemyPosition, -1, PathToEnemy);
+                //int max = Enemy.IsCurrentEnemy ? AllPathNodes.Length - 1 : 256 - 1;
+                int max = AllPathNodes.Length;
+                PathLength = CalcPathLengthCreateVisionNodes(pathVisibilityConfig, AllPathNodes, PathCorners, out int nodeCount, max);
+                AllPathNodeCount = nodeCount;
+                if (PathCorners.Length > 0)
+                    DistanceToEnemyPositionFromLastCorner = (Enemy.LastKnownPosition.Value - PathCorners[PathCorners.Length - 1]).magnitude;
+                else
+                    DistanceToEnemyPositionFromLastCorner = 0;
             }
-
-            Vector3 enemyPosition = Enemy.KnownPlaces.LastKnownPosition.Value;
-            PathToEnemy.ClearCorners();
-            NavMesh.CalculatePath(Bot.Position, enemyPosition, -1, PathToEnemy);
-            PathToEnemyStatus = PathToEnemy.status;
-            PathCorners = PathToEnemy.corners;
-            CalcPathDistanceAndCreateVisionCheckSegments();
-            switch (PathToEnemyStatus)
-            {
-                case NavMeshPathStatus.PathInvalid:
-                    EnemyCorners.Clear();
-                    break;
-
-                case NavMeshPathStatus.PathPartial:
-                case NavMeshPathStatus.PathComplete:
-                    findCorners(enemyPosition, PathToEnemyStatus, PathCorners);
-                    break;
-            }
-
-            Enemy.Events.PathUpdated(PathToEnemyStatus);
         }
 
         public bool ShallCalcNewPath()
@@ -162,110 +177,91 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             return true;
         }
 
-        private void CalcPathDistanceAndCreateVisionCheckSegments()
+        private static float CalcPathLengthCreateVisionNodes(PathVisibilityConfig pathVisibilityConfig, BotVisiblePathNode[] allPathPoints, Vector3[] pathCorners, out int nodeCount, int max)
         {
-            const float DistToCheckVision = 50.0f;
-            const float CharacterHeight = 1.5f;
-            const int GeneratePointStackHeight = 4;
-            const int MaxPathPoints = 512;
-            const int MaxPathPoints_AI = 128;
-            const float DistanceBetweenPoints = 0.25f;
-            const float DistanceBetweenPoints_AI = 0.5f;
+            float maxPathLength = pathVisibilityConfig.maxPathLength;
+            int stackHeight = pathVisibilityConfig.stackHeight;
+            Vector3 startHeightOffset = pathVisibilityConfig.startHeightOffset;
+            float spacing = pathVisibilityConfig.spacing;
+            Vector3 heightStep = pathVisibilityConfig.heightStep;
+            float distanceBetweenPoints = pathVisibilityConfig.distanceBetweenPoints;
+            float minGenerationMagnitude = distanceBetweenPoints * 2f;
 
-            float distanceBetweenPoints = Enemy.IsAI ? DistanceBetweenPoints_AI : DistanceBetweenPoints;
-
-            PathVisionSegments.Clear();
-            VisionPathCheckPoints.Clear();
-            PathLength = 0f;
-            int CornerCount = PathCorners.Length;
-            for (int i = 0; i < CornerCount - 1; i++)
+            float pathLength = 0f;
+            nodeCount = 0;
+            bool full = false;
+            for (int i = 0; i < pathCorners.Length - 1; i++)
             {
-                Vector3 Corner = PathCorners[i];
-                Vector3 End = PathCorners[i + 1];
-                //Vector3 Direction = Corner - End; OLD
-                Vector3 Direction = End - Corner;
-                float Magnitude = Direction.magnitude;
-                PathLength += Magnitude;
+                Vector3 cornerA = pathCorners[i];
+                Vector3 cornerB = pathCorners[i + 1];
+                Vector3 direction = cornerB - cornerA;
+                float magnitude = direction.magnitude;
+                pathLength += magnitude;
 
-                // Dont include the corner index 0, as it is what the bot's position is, we dont need to see if thats visible or not.
-                // Only add a segment if we are under our maximum length, or if we have no segments at all.
-                if (i > 0)
+                if (i > 0 && !full)
                 {
-                    bool firstCorner = i == 1;
-                    if (firstCorner)
-                        VisionPathCheckPoints.Add(Corner);
-                    bool lastCorner = i == CornerCount - 2;
-                    if (PathLength <= DistToCheckVision)
+                    if (pathLength < maxPathLength)
                     {
                         // Create Equal dist points along the line between two corners.
-                        if (Magnitude > distanceBetweenPoints)
+                        if (magnitude > minGenerationMagnitude)
                         {
-                            if (Magnitude > distanceBetweenPoints * 2f)
+                            Vector3 lengthStep = direction.normalized * spacing;
+                            int pointCount = Mathf.FloorToInt(magnitude / spacing);
+                            for (int j = 0; j < pointCount; j++)
                             {
-                                Vector.GeneratePointsAlongDirection(VisionPathCheckPoints, Corner, Direction, Magnitude, distanceBetweenPoints);
-                            }
-                            else
-                            {
-                                VisionPathCheckPoints.Add(Corner + Direction * 0.5f);
+                                Vector3 point = cornerA + lengthStep * j;
+                                GeneratePoints(allPathPoints, point, stackHeight, startHeightOffset, heightStep, ref nodeCount, ref full, i, i + 1, max);
+                                if (full) break;
                             }
                         }
-                        VisionPathCheckPoints.Add(End);
+                        else
+                        {
+                            GeneratePoints(allPathPoints, cornerA + direction * 0.5f, stackHeight, startHeightOffset, heightStep, ref nodeCount, ref full, i, i + 1, max);
+                        }
                     }
-                    else if (lastCorner)
+                    else if (i == pathCorners.Length - 2)
                     {
-                        VisionPathCheckPoints.Add(End);
+                        GeneratePoints(allPathPoints, cornerB, stackHeight, startHeightOffset, heightStep, ref nodeCount, ref full, i + 1, i + 1, max);
                     }
                 }
             }
-
-            int max = Enemy.IsAI ? MaxPathPoints_AI : MaxPathPoints;
-            VisionPathPoints.Clear();
-            for (int i = 0; i < VisionPathCheckPoints.Count; i++)
-            {
-                Vector.GeneratePointsAlongDirection(VisionPathPoints, VisionPathCheckPoints[i], Vector3.up, CharacterHeight, CharacterHeight / GeneratePointStackHeight);
-                if (VisionPathPoints.Count >= max)
-                {
-                    break;
-                }
-            }
-
-            //if (EnemyPlayer.IsYourPlayer)
-            //{
-            //    foreach (var point in VisionPathCheckPoints)
-            //    {
-            //        DebugGizmos.Sphere(point + Vector3.up * 0.5f, 0.025f, Color.white, true, 0.5f);
-            //    }
-            //}
-
-            if (CornerCount > 0)
-                DistanceToEnemyPositionFromLastCorner = (Enemy.LastKnownPosition.Value - PathCorners[CornerCount - 1]).magnitude;
-            else
-                DistanceToEnemyPositionFromLastCorner = 0;
+            for (int i = nodeCount + 1; i < allPathPoints.Length; i++) allPathPoints[i] = default;
+            return pathLength;
         }
 
-        private void findCorners(Vector3 enemyPosition, NavMeshPathStatus status, Vector3[] corners)
+        private static void GeneratePoints(
+            BotVisiblePathNode[] allPathPoints,
+            Vector3 checkPoint,
+            int stackHeight,
+            Vector3 startHeightOffset,
+            Vector3 step,
+            ref int currentIndex,
+            ref bool full,
+            int cornerAindex,
+            int cornerBindex,
+            int max
+            )
         {
-            EnemyCorner first = findFirstCorner(enemyPosition, corners);
-            EnemyCorners.AddOrReplace(ECornerType.First, first);
-
-            EnemyCorner last = findLastCorner(enemyPosition, status, corners);
-            EnemyCorners.AddOrReplace(ECornerType.Last, last);
-
-            EnemyCorner lastKnown = createLastKnownCorner(enemyPosition, corners.Length - 1);
-            EnemyCorners.AddOrReplace(ECornerType.LastKnown, lastKnown);
+            Vector3 point = checkPoint + startHeightOffset;
+            for (int i = 0; i < stackHeight; i++)
+            {
+                if (currentIndex == max)
+                {
+                    full = true;
+                    break;
+                }
+                Vector3 nodePosition = point + step * i;
+                allPathPoints[currentIndex] = new BotVisiblePathNode(nodePosition, cornerAindex, cornerBindex);
+                currentIndex++;
+            }
         }
 
         public void Clear()
         {
             _calcPathTime = 0;
             PathToEnemy.ClearCorners();
-            PathToEnemyStatus = NavMeshPathStatus.PathInvalid;
-            EnemyCorners.Clear();
             PathLength = float.MaxValue;
-            PathCorners = null;
             DistanceToEnemyPositionFromLastCorner = 0;
-            PathVisionSegments.Clear();
-            VisionPathCheckPoints.Clear();
         }
 
         private float calcDelayOnDistance()
@@ -273,7 +269,7 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             bool performanceMode = SAINPlugin.LoadedPreset.GlobalSettings.General.Performance.PerformanceMode;
             bool currentEnemy = Enemy.IsCurrentEnemy;
             bool isAI = Enemy.IsAI;
-            bool searchingForEnemy = Enemy.Events.OnSearch.Value;
+            //bool searchingForEnemy = Enemy.Events.OnSearch.Value;
             float distance = Enemy.RealDistance;
 
             float maxDelay = isAI ? MAX_FREQ_CALCPATH_AI : MAX_FREQ_CALCPATH;
@@ -281,8 +277,8 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
                 maxDelay *= CURRENTENEMY_COEF;
             if (performanceMode)
                 maxDelay *= PERFORMANCE_MODE_COEF;
-            if (searchingForEnemy)
-                maxDelay *= ACTIVE_SEARCH_COEF;
+            //if (searchingForEnemy)
+            //    maxDelay *= ACTIVE_SEARCH_COEF;
 
             if (distance > MAX_FREQ_CALCPATH_DISTANCE)
             {
@@ -294,8 +290,8 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
                 minDelay *= CURRENTENEMY_COEF;
             if (performanceMode)
                 minDelay *= PERFORMANCE_MODE_COEF;
-            if (searchingForEnemy)
-                minDelay *= ACTIVE_SEARCH_COEF;
+            //if (searchingForEnemy)
+            //    minDelay *= ACTIVE_SEARCH_COEF;
 
             if (distance < MIN_FREQ_CALCPATH_DISTANCE)
             {
@@ -309,11 +305,11 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             float result = distanceRatio * delayDifference + minDelay;
             float clampedResult = Mathf.Clamp(result, minDelay, maxDelay);
 
-            if (_nextLogTime < Time.time)
-            {
-                _nextLogTime = Time.time + 10f;
-                //Logger.LogDebug($"{BotOwner.name} calcPathFreqResults for [{Enemy.EnemyPerson.Nickname}] Result: [{result}] preClamped: [[{result}] [{distanceRatio} * {delayDifference} + {minDelay}]] : Distance: [{distance}] : IsAI? [{isAI}] : Current Enemy? [{currentEnemy}] : MinDelay [{minDelay}] : MaxDelay [{maxDelay}]");
-            }
+            //if (_nextLogTime < Time.time)
+            //{
+            //    _nextLogTime = Time.time + 10f;
+            //    //Logger.LogDebug($"{BotOwner.name} calcPathFreqResults for [{Enemy.EnemyPerson.Nickname}] Result: [{result}] preClamped: [[{result}] [{distanceRatio} * {delayDifference} + {minDelay}]] : Distance: [{distance}] : IsAI? [{isAI}] : Current Enemy? [{currentEnemy}] : MinDelay [{minDelay}] : MaxDelay [{maxDelay}]");
+            //}
 
             return clampedResult;
         }
@@ -322,17 +318,17 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
 
         private const float ACTIVE_SEARCH_COEF = 0.5f;
 
-        private const float MAX_FREQ_CALCPATH = 2f;
-        private const float MAX_FREQ_CALCPATH_AI = 4f;
+        private const float MAX_FREQ_CALCPATH = 3f;
+        private const float MAX_FREQ_CALCPATH_AI = 6f;
         private const float MAX_FREQ_CALCPATH_DISTANCE = 250f;
 
-        private const float MIN_FREQ_CALCPATH = 0.33f;
-        private const float MIN_FREQ_CALCPATH_AI = 0.66f;
-        private const float MIN_FREQ_CALCPATH_DISTANCE = 50f;
+        private const float MIN_FREQ_CALCPATH = 1f;
+        private const float MIN_FREQ_CALCPATH_AI = 2f;
+        private const float MIN_FREQ_CALCPATH_DISTANCE = 25f;
 
         private const float DISTANCE_DIFFERENCE = MAX_FREQ_CALCPATH_DISTANCE - MIN_FREQ_CALCPATH_DISTANCE;
         private const float PERFORMANCE_MODE_COEF = 1.5f;
-        private const float CURRENTENEMY_COEF = 0.5f;
+        private const float CURRENTENEMY_COEF = 0.25f;
 
         private bool isEnemyInRange()
         {
@@ -351,8 +347,8 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             }
             // Did we already check the current enemy position and has the bot not moved? dont recalc path then
             if (_enemyLastPosChecked != null
-                && (_enemyLastPosChecked.Value - enemyPosition).sqrMagnitude < 0.025f
-                && (_botLastPosChecked - botPosition).sqrMagnitude < 0.025f)
+                && (_enemyLastPosChecked.Value - enemyPosition).sqrMagnitude < 0.1f
+                && (_botLastPosChecked - botPosition).sqrMagnitude < 0.1f)
             {
                 return false;
             }
@@ -361,58 +357,6 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             _enemyLastPosChecked = enemyPosition;
             _botLastPosChecked = botPosition;
             return true;
-        }
-
-        public float CalculatePathLength(Vector3[] corners)
-        {
-            if (corners == null)
-            {
-                return float.MaxValue;
-            }
-            float result = 0f;
-            for (int i = 0; i < corners.Length - 1; i++)
-            {
-                Vector3 a = corners[i];
-                Vector3 b = corners[i + 1];
-                result += (a - b).magnitude;
-            }
-            return result;
-        }
-
-        private EnemyCorner findLastCorner(Vector3 enemyPosition, NavMeshPathStatus pathStatus, Vector3[] corners)
-        {
-            int length = corners.Length;
-            // find the last corner before arriving at an enemy position, and then check if we can see it.
-            Vector3 lastCorner;
-            int index;
-            if (pathStatus == NavMeshPathStatus.PathComplete &&
-                length > 2)
-            {
-                index = length - 2;
-                lastCorner = corners[index];
-            }
-            else
-            {
-                index = length - 1;
-                lastCorner = corners[index];
-            }
-            return new EnemyCorner(lastCorner, index);
-        }
-
-        private EnemyCorner findFirstCorner(Vector3 enemyPosition, Vector3[] corners)
-        {
-            if (corners.Length < 2)
-            {
-                return null;
-            }
-
-            Vector3 firstCorner = corners[1];
-            return new EnemyCorner(firstCorner, 1);
-        }
-
-        private EnemyCorner createLastKnownCorner(Vector3 enemyPosition, int index)
-        {
-            return new EnemyCorner(enemyPosition, index);
         }
 
         private Vector3? _enemyLastPosChecked;

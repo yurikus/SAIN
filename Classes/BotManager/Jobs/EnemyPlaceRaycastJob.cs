@@ -43,7 +43,7 @@ namespace SAIN.Components
 
         private JobHandle EnemyPlaceJobHandle;
         private CalcEnemyPlaceJob EnemyPlaceJob;
-        private readonly List<EnemyPlace> PlacesToCheck = [];
+        private readonly List<EnemyPlace> PlacesToCheck = new();
 
         private IEnumerator EnemyPlaceJobLoop()
         {
@@ -83,11 +83,10 @@ namespace SAIN.Components
                                     PlacesToCheck.Add(enemy.KnownPlaces.LastHeardPlace);
                                 if (enemy.KnownPlaces.LastSeenPlace != null)
                                     PlacesToCheck.Add(enemy.KnownPlaces.LastSeenPlace);
-
-                                //if (enemy.KnownPlaces.LastSquadHeardPlace != null)
-                                //    PlacesToCheck.Add(enemy.KnownPlaces.LastSquadHeardPlace);
-                                //if (enemy.KnownPlaces.LastSquadSeenPlace != null)
-                                //    PlacesToCheck.Add(enemy.KnownPlaces.LastSquadSeenPlace);
+                                if (enemy.KnownPlaces.LastSquadHeardPlace != null)
+                                    PlacesToCheck.Add(enemy.KnownPlaces.LastSquadHeardPlace);
+                                if (enemy.KnownPlaces.LastSquadSeenPlace != null)
+                                    PlacesToCheck.Add(enemy.KnownPlaces.LastSquadSeenPlace);
                             }
                         }
                     }
@@ -106,8 +105,8 @@ namespace SAIN.Components
                 {
                     EnemyPlace Place = PlacesToCheck[i];
                     PlacePositions[i] = Place.Position;
-                    BotPositions[i] = Place.PlaceData.Owner.Transform.HeadPosition;
-                    EnemyPositions[i] = Place.PlaceData.Enemy.EnemyTransform.Position;
+                    BotPositions[i] = Place.PlaceData.Owner.Transform.EyePosition;
+                    EnemyPositions[i] = Place.PlaceData.OwnerEnemy.EnemyTransform.Position;
                 }
 
                 EnemyPlaceJob = new CalcEnemyPlaceJob {
@@ -134,11 +133,17 @@ namespace SAIN.Components
                     }, 1f);
                 }
 
-                RaycastJobHandle = RaycastCommand.ScheduleBatch(_commands, _hits, 8);
+                RaycastJobHandle = RaycastCommand.ScheduleBatch(_commands, _hits, 32);
 
                 yield return null;
-                RaycastJobHandle.Complete();
-                EnemyPlaceJobHandle.Complete();
+
+                var handle = RaycastJobHandle;
+                if (!handle.IsCompleted) handle.Complete();
+                RaycastJobHandle = handle;
+
+                handle = EnemyPlaceJobHandle;
+                if (!handle.IsCompleted) handle.Complete();
+                EnemyPlaceJobHandle = handle;
 
                 for (int i = 0; i < Count; i++)
                 {
@@ -173,4 +178,5 @@ namespace SAIN.Components
 
         private readonly LayerMask Mask = LayerMaskClass.HighPolyWithTerrainMaskAI;
     }
+
 }

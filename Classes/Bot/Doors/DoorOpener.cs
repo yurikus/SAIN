@@ -2,8 +2,6 @@
 using EFT.Interactive;
 using SAIN.Components;
 using SAIN.Helpers;
-using SAIN.Preset.GlobalSettings;
-using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -11,420 +9,326 @@ namespace SAIN.SAINComponent.Classes.Mover
 {
     public class DoorOpener : BotComponentClassBase
     {
-        public bool Interacting {
-            get
-            {
-                return BotOwner.DoorOpener.Interacting;
-            }
-            private set
-            {
-                BotOwner.DoorOpener.Interacting = value;
-            }
-        }
+        public bool Interacting { get; private set; }
 
-        public bool NearDoor {
-            get
-            {
-                return BotOwner.DoorOpener.NearDoor;
-            }
-            private set
-            {
-                BotOwner.DoorOpener.NearDoor = value;
-            }
-        }
-
-        public bool BreachingDoor { get; private set; }
-
-        public DoorFinder DoorFinder { get; }
+        public EInteractionType InteractionType { get; private set; }
 
         public DoorOpener(BotComponent sain) : base(sain)
         {
             TickRequirement = ESAINTickState.OnlyNoSleep;
-            DoorFinder = new DoorFinder(this);
         }
 
-        public override void Init()
+        private const float DOOR_UPDATE_INTERVAL = 0.5f;
+
+        private List<DoorDataStruct> _interactionDoors { get; } = [];
+        private List<DoorDataStruct> _allDoors { get; } = [];
+        public NavGraphVoxelSimple CurrentVoxel { get; private set; }
+
+        public bool TryInteractWithDoor(EInteractionType interactionType, float time, DoorDataStruct data)
         {
-            DoorFinder.Init();
-            base.Init();
+            if (!InteractWithDoor(ref data, interactionType))
+            {
+                Logger.LogDebug($"[{Bot.name}]:[{data.Door.Id}] failed to interact with door");
+                Clear();
+                return false;
+            }
+            _interactionDoors[_interactionDoorIndex] = data;
+            Interacting = true;
+            ActiveDoor = data;
+            InteractionType = interactionType;
+            _doorInteractionEndTime = time + (IsDoorPullOpen(data, Bot.NavMeshPosition) ? 1.25f : 1f);
+            Bot.Player.MovementContext.IgnoreInteractionCollision(data.Door.Collider, true);
+            return true;
         }
 
-        public override void ManualUpdate()
+        public DoorDataStruct GetActiveDoor()
         {
-            DoorFinder.ManualUpdate();
-            if (Bot.Mover.PathFollower.Moving || BotOwner.Mover.HasPathAndNoComplete)
+            if (_interactionDoors.Count > 0 && _interactionDoorIndex < _interactionDoors.Count)
             {
-                CheckUseSAINOpener();
+                return _interactionDoors[_interactionDoorIndex];
             }
-            if (!_debugMode && _debugObjects.Count > 0)
-            {
-                foreach (var obj in _debugObjects.Values)
-                {
-                    GameObject.Destroy(obj.link);
-                    GameObject.Destroy(obj.midClose);
-                    GameObject.Destroy(obj.midOpen);
-                }
-                _debugObjects.Clear();
-            }
-            base.ManualUpdate();
+            return ActiveDoor;
         }
 
-        public override void Dispose()
+        public bool SelectDoor(out EInteractionType interactionType, out DoorDataStruct currentDoor, IBotPathData pathData)
         {
-            DoorFinder.Dispose();
-            base.Dispose();
-        }
+            const float RAY_LENGTH = 3f;
+            Vector3 botPosition = Bot.Position;
+            float time = Time.time;
 
-        public void CheckUseSAINOpener()
-        {
-            if (!SAINPlugin.LoadedPreset.GlobalSettings.General.Doors.NewDoorOpening)
-            {
-                BotOwner.DoorOpener.ManualUpdate();
-            }
-            if (ModDetection.ProjectFikaLoaded)
-            {
-                BotOwner.DoorOpener.ManualUpdate();
-            }
-            if (!Bot.BotActivation.SAINLayersActive)
-            {
-                BotOwner.DoorOpener.ManualUpdate();
-            }
-
-            FindDoorsToOpen();
-        }
-
-        private void checkEndDoorOpening()
-        {
-            //this.BotOwner.Steering.SetYAngle(0f);
-            if (this._traversingEnd < Time.time ||
-                (_lastInteractedInfo != null && _lastInteractedInfo.Door.DoorState != EDoorState.Interacting))
-            {
-                endDoorInteraction();
-            }
-        }
-
-        public bool FindDoorsToOpen()
-        {
             if (Interacting)
             {
-                if (_traversingEnd < Time.time)
+                if (_doorInteractionEndTime < time)
                 {
-                    NearDoor = false;
-                    BreachingDoor = false;
-                    Interacting = false;
-                    BotOwner.Mover.MovementResume();
-                    BotOwner.Mover.SprintPause(-1f);
-                    _interactingWithDoor = false;
+                    Clear();
+
+                    interactionType = EInteractionType.Open; // Default to open if interaction is done
+                    currentDoor = default;
+                    return false;
                 }
                 else
                 {
+                    interactionType = InteractionType;
+                    currentDoor = _interactionDoors[_interactionDoorIndex];
                     return true;
                 }
             }
-            if (Interacting)
+
+            SearchForDoors(botPosition, time);
+
+            if (_interactionDoors.Count == 0)
             {
-                return true;
+                interactionType = EInteractionType.Open; // Default to open if no doors found
+                currentDoor = ActiveDoor;
+                return false;
             }
-            if (_nextPosibleDoorInteractTime < Time.time)
+
+            CornerMoveData moveData = pathData.CurrentCornerMoveData;
+            Ray ray = new() {
+                origin = botPosition + Vector3.up,
+                direction = moveData.CornerDirectionFromBotNormal * RAY_LENGTH,
+            };
+
+            DoorDataStruct data = ActiveDoor;
+            if (!RaycastToDoors(out interactionType, ref data, out int index, RAY_LENGTH, ray, _interactionDoors))
             {
-                _interactingWithDoor = findADoorToOpen();
-                NearDoor = _interactingWithDoor;
+                currentDoor = ActiveDoor;
+                return false;
             }
-            return this._interactingWithDoor;
+            _interactionDoorIndex = index;
+            _interactionDoors[index] = data;
+            //bool value = TryInteractWithDoor(interactionType, time, ref data);
+            currentDoor = data;
+            return true;
         }
 
-        private static IEnumerator SetDoorCollisionAfterDelay(Collider playerCollider, Collider doorCollider, bool value, float delay)
+        private void Clear()
         {
-            yield return new WaitForSeconds(delay);
-            if (playerCollider != null && doorCollider != null)
-                EFTPhysicsClass.IgnoreCollision(playerCollider, doorCollider, value);
+            Bot.Player.MovementContext.IgnoreInteractionCollision(ActiveDoor.Door?.Collider, false);
+            Interacting = false;
+            _interactionDoorIndex = 0;
+            ActiveDoor = new();
+            _doorInteractionEndTime = 0;
+            InteractionType = EInteractionType.Open;
         }
 
-        private void drawLink(NavMeshDoorLink link)
+        private int _interactionDoorIndex;
+
+        private void SearchForDoors(Vector3 botPosition, float time)
         {
-            if (_debugMode &&
-                SAINPlugin.DebugSettings.Gizmos.DrawDebugGizmos &&
-                !_debugObjects.ContainsKey(link))
+            if (_nextDoorUpdateTime < time)
             {
-                Vector3 linkPosition = link.transform.position + Vector3.down;
-                var objects = new linkObjects {
-                    link = DebugGizmos.Line(linkPosition, linkPosition + Vector3.up * 2f, Color.white, 0.2f),
-                    midOpen = DebugGizmos.Line(linkPosition, link.MidOpen + Vector3.down, Color.blue, 0.2f),
-                    midClose = DebugGizmos.Line(linkPosition, link.MidClose + Vector3.down, Color.green, 0.2f),
-                };
-                _debugObjects.Add(link, objects);
+                _nextDoorUpdateTime = time + DOOR_UPDATE_INTERVAL;
+                BotOwner.AIData.SetPosToVoxel(botPosition);
+
+                var lastVoxel = CurrentVoxel;
+                CurrentVoxel = BotOwner.VoxelesPersonalData.CurVoxel;
+
+                if (lastVoxel != CurrentVoxel)
+                {
+                    _allDoors.Clear();
+                    if (CurrentVoxel != null)
+                    {
+                        //Logger.LogDebug($"{CurrentVoxel.DoorLinks.Count} doors in voxel");
+                        foreach (var link in CurrentVoxel.DoorLinks)
+                        {
+                            if (IsDoorOpenable(link.Door))
+                            {
+                                _allDoors.Add(new DoorDataStruct(link));
+                            }
+                        }
+                    }
+                    //Logger.LogDebug($"{AllDoors.Count} door data created");
+                }
+
+                _interactionDoors.Clear();
+                for (int i = 0; i < _allDoors.Count; i++)
+                {
+                    DoorDataStruct door = _allDoors[i];
+                    door.ManualUpdate(botPosition);
+                    if (door.InRangeToInteract(door.Door) && door.CanInteractByTime(time))
+                    {
+                        _interactionDoors.Add(door);
+                    }
+                    _allDoors[i] = door;
+                }
             }
         }
 
-        private struct linkObjects
+        private static bool FindDoorFromCollider(Collider collider, out DoorDataStruct data, out int index, List<DoorDataStruct> doors)
         {
-            public GameObject link;
-            public GameObject midOpen;
-            public GameObject midClose;
+            if (collider == null)
+            {
+                data = default;
+                index = -1;
+                return false;
+            }
+            data = default;
+            for (index = 0; index < doors.Count; index++)
+            {
+                data = doors[index];
+                if (data.Door.Collider == collider)
+                {
+                    return true;
+                }
+                if (collider.GetComponent<NavMeshDoorLink>() == data.Link)
+                {
+                    Logger.LogDebug($"Found NavMeshDoorLink from collider");
+                    return true;
+                }
+            }
+            return false;
         }
 
-        private bool canInteract(NavMeshDoorLink link)
+        private static bool RaycastToDoors(out EInteractionType interactionType, ref DoorDataStruct data, out int index, float RAY_LENGTH, Ray ray, List<DoorDataStruct> doors)
+        {
+            const float SPHERECAST_RADIUS = 0.15f;
+            const float SPHERECAST_DISTANCE = 1.5f;
+            if (Physics.SphereCast(ray, SPHERECAST_RADIUS, out RaycastHit hit, SPHERECAST_DISTANCE, LayerMaskClass.PlayerStaticDoorMask))
+            {
+                DebugGizmos.DrawLine(ray.origin, hit.point, Color.red, 0.25f, 30f, true);
+                if (FindDoorFromCollider(hit.collider, out data, out index, doors))
+                {
+                    Logger.LogDebug($"Found door from hit collider [PlayerStaticDoorMask] [{hit.collider.name}]");
+                    if (data.Door.DoorState == EDoorState.Open)
+                    {
+                        interactionType = EInteractionType.Close;
+                        return true;
+                    }
+                    if (data.Door.DoorState == EDoorState.Shut)
+                    {
+                        interactionType = EInteractionType.Open;
+                        return true;
+                    }
+                }
+                else
+                {
+                    //Logger.LogDebug($"Failed to find door, but we hit something on [PlayerStaticDoorMask] [{hit.collider.name}]");
+                }
+            }
+            if (Physics.SphereCast(ray, SPHERECAST_RADIUS, out hit, SPHERECAST_DISTANCE, LayerMaskClass.DoorLayer))
+            {
+                DebugGizmos.DrawLine(ray.origin, hit.point, Color.red, 0.25f, 30f, true);
+                if (FindDoorFromCollider(hit.collider, out data, out index, doors))
+                {
+                    Logger.LogDebug($"Found door from hit collider [DoorLayer] [{hit.collider.name}]");
+                    if (data.Door.DoorState == EDoorState.Open)
+                    {
+                        interactionType = EInteractionType.Close;
+                        return true;
+                    }
+                    if (data.Door.DoorState == EDoorState.Shut)
+                    {
+                        interactionType = EInteractionType.Open;
+                        return true;
+                    }
+                }
+                else
+                {
+                    //Logger.LogDebug($"Failed to find door, but we hit something on [DoorLayer] [{hit.collider.name}]");
+                }
+            }
+            for (index = 0; index < doors.Count; index++)
+            {
+                data = doors[index];
+                if (data.CurrentSqrMagnitude > RAY_LENGTH * RAY_LENGTH) continue;
+                if (!CanInteract(data.Link)) continue;
+                Collider doorCollider = data.Door.Collider;
+                if (doorCollider == null) continue;
+                if (doorCollider.Raycast(ray, out hit, SPHERECAST_DISTANCE))
+                {
+                    Logger.LogDebug($"hit door  [Door.collider.Raycast]");
+                    DebugGizmos.DrawLine(ray.origin, hit.point, Color.red, 0.25f, 30f, true);
+                    if (data.Door.DoorState == EDoorState.Open)
+                    {
+                        interactionType = EInteractionType.Close;
+                        return true;
+                    }
+                    if (data.Door.DoorState == EDoorState.Shut)
+                    {
+                        interactionType = EInteractionType.Open;
+                        return true;
+                    }
+                }
+            }
+            interactionType = EInteractionType.Open; // Default to open if no doors found
+            return false;
+        }
+
+        private static bool IsDoorOpenable(Door door)
+        {
+            if (!door.enabled || !door.gameObject.activeInHierarchy || !door.Operatable)
+            {
+                return false;
+            }
+            //if (!ModDetection.ProjectFikaLoaded &&
+            //    GlobalSettingsClass.Instance.General.Doors.DisableAllDoors &&
+            //    GameWorldComponent.Instance.Doors.DisableDoor(door))
+            //{
+            //    return false;
+            //}
+            return true;
+        }
+
+        private float _nextDoorUpdateTime;
+
+        private static bool CanInteract(NavMeshDoorLink link)
         {
             if (!link.ShallInteract())
             {
-                //Logger.LogDebug($"Link {link.Id} shall not interact!");
                 return false;
             }
-            if (!link.Door.enabled || !link.Door.gameObject.activeInHierarchy)
+            if (!link.Door.enabled || !link.Door.gameObject.activeInHierarchy || !link.Door.Operatable)
             {
-                return false;
-            }
-            if (checkIfDoorLast(link))
-            {
-                //Logger.LogDebug($"Link {link.Id} is last!");
-                return false;
-            }
-            if (!link.Door.Operatable || !link.Door.enabled)
-            {
-                //Logger.LogDebug($"Link {link.Id} door not operable!");
                 return false;
             }
             return true;
         }
 
-        private bool findADoorToOpen()
+        private bool InteractWithDoor(ref DoorDataStruct data, EInteractionType type)
         {
-            List<DoorData> list = DoorFinder.InteractionDoors;
-            if (list.Count == 0)
-            {
-                return false;
-            }
-
-            _nextPosibleDoorInteractTime = Time.time + DOOR_CHECK_FREQ;
-
-            findPossibleInteractDoors(list);
-            var interactDoors = _possibleInteractDoors;
-            if (interactDoors.Count == 0)
-            {
-                return false;
-            }
-
-            DoorData selectedDoor = checkWantToOpenAnyDoors(interactDoors) ?? checkWantToCloseAnyDoors(interactDoors);
-
-            if (selectedDoor == null)
-            {
-                return false;
-            }
-            return InteractWithDoor(selectedDoor);
-        }
-
-        private bool InteractWithDoor(DoorData data)
-        {
-            data.LastInteractTime = Time.time;
-            NavMeshDoorLink link = data.Link;
-            Door door = link.Door;
-
-            //Logger.LogDebug($"Found Door to interact for {BotOwner.name}! ID: {link.Id}");
-
-            switch (door.DoorState)
+            if (data.Door == null) return false;
+            switch (data.Door.DoorState)
             {
                 case EDoorState.Shut:
-                    data.LastOpenTime = Time.time;
-                    //Logger.LogDebug($"{BotOwner.name} opening door...");
-                    _nextPosibleDoorInteractTime = Time.time + 1f;
-                    Interact(data, EInteractionType.Open);
-                    return true;
+                    data.LastCloseTime = Time.time;
+                    break;
 
                 case EDoorState.Open:
-                    data.LastCloseTime = Time.time;
-                    //Logger.LogDebug($"{BotOwner.name} closing door...");
-                    _nextPosibleDoorInteractTime = Time.time + 1f;
-                    Interact(data, EInteractionType.Close);
-                    return true;
+                    data.LastOpenTime = Time.time;
+                    break;
 
                 default:
                     return false;
             }
-        }
-
-        private DoorData checkWantToOpenAnyDoors(List<DoorData> doors)
-        {
-            float highestDot = -1f;
-            DoorData selectedDoor = null;
-            foreach (var data in doors)
+            data.LastInteractTime = Time.time;
+            Player.MovementContext.ResetCanUsePropState();
+            var gstruct = Door.Interact(Player, type);
+            if (gstruct.Succeeded)
             {
-                if (!data.DoorInFront)
-                    continue;
-
-                NavMeshDoorLink link = data.Link;
-                Door door = link.Door;
-
-                if (door.DoorState != EDoorState.Shut)
-                    continue;
-
-                if (data.DotProduct > highestDot)
+                //Logger.LogDebug("Success");
+                switch (type)
                 {
-                    highestDot = data.DotProduct;
-                    selectedDoor = data;
-                }
-            }
-            if (selectedDoor != null && selectedDoor.DotProduct > 0f)
-            {
-                return selectedDoor;
-            }
-            return null;
-        }
-
-        private DoorData checkWantToCloseAnyDoors(List<DoorData> doors)
-        {
-            //float lowestDot = 0f;
-            DoorData selectedDoor = null;
-            foreach (var data in doors)
-            {
-                //if (data.DoorInFront)
-                //    continue;
-
-                NavMeshDoorLink link = data.Link;
-                Door door = link.Door;
-
-                if (door.DoorState != EDoorState.Open)
-                    continue;
-
-                selectedDoor = data;
-                break;
-            }
-            return selectedDoor;
-        }
-
-        private void findPossibleInteractDoors(List<DoorData> list)
-        {
-            _possibleInteractDoors.Clear();
-
-            Vector3 targetMovePos;
-            if (BotOwner.Mover.HasPathAndNoComplete)
-                targetMovePos = BotOwner.Mover.RealDestPoint;
-            else if (Bot.Mover.PathFollower.Moving)
-                targetMovePos = Bot.Mover.PathFollower.MoveData.CurrentCorner.Position;
-            else return;
-
-            Vector3 botPos = BotOwner.Transform.position;
-            Vector3 moveDirection = (targetMovePos - botPos).normalized;
-
-            foreach (var data in list)
-            {
-                //Logger.LogDebug($"Checking {link.Id}...");
-
-                NavMeshDoorLink link = data.Link;
-                if (!canInteract(link))
-                    continue;
-
-                if (!data.CanInteractByTime())
-                    continue;
-
-                //Logger.LogDebug($"Door {link.Id} can be interacted with. Checking if {BotOwner.name} wants to open it...");
-
-                Door door = data.Door;
-                drawLink(link);
-                float maxDistance;
-
-                switch (door.DoorState)
-                {
-                    case EDoorState.Open:
-                        maxDistance = 4f;
-                        break;
-
-                    case EDoorState.Shut:
-                        maxDistance = 4f;
+                    case EInteractionType.Breach:
+                        Player.vmethod_0(data.Door, gstruct.Value, null);
                         break;
 
                     default:
-                        continue;
+                        Player.vmethod_1(data.Door, gstruct.Value);
+                        break;
                 }
-
-                //Logger.LogDebug($"Door {link.Id} is either open or closed.");
-
-                data.CalcDirection(botPos);
-
-                if (data.CurrentSqrMagnitude > maxDistance)
-                    continue;
-
-                data.DotProduct = Vector3.Dot(data.DirectionNormal, moveDirection);
-
-                if (!CheckWantToInteract(data, botPos))
-                    continue;
-
-                _possibleInteractDoors.Add(data);
+                return true;
             }
+            return false;
         }
 
-        private readonly List<DoorData> _possibleInteractDoors = new();
-
-        private void checkIfLastDoorExpire()
-        {
-            DoorData lastInfo = _lastInteractedInfo;
-            if (_lastInteractedInfo == null)
-            {
-                return;
-            }
-            if (lastInfo.Door.DoorState == EDoorState.Interacting)
-            {
-                lastInfo.LastInteractTime = Time.time;
-                return;
-            }
-            if (lastInfo.LastInteractTime + DOOR_SINGLE_INTERACTION_FREQ < Time.time)
-            {
-                EFTPhysicsClass.IgnoreCollision(Player.CharacterController.GetCollider(), lastInfo.Door.Collider, false);
-                _lastInteractedInfo = null;
-            }
-        }
-
-        private const float DOOR_SINGLE_INTERACTION_FREQ = 1f;
-        private const float DOOR_INTERACTION_FREQ = 0.66f;
-        private const float DOOR_CHECK_FREQ = 0.25f;
-
-        private bool checkIfDoorLast(NavMeshDoorLink link)
-        {
-            DoorData lastInfo = _lastInteractedInfo;
-            if (lastInfo == null)
-            {
-                return false;
-            }
-            if (lastInfo.Link.Id != link.Id)
-            {
-                return false;
-            }
-            return lastInfo.CanInteractByTime();
-        }
-
-        private void endDoorInteraction()
-        {
-            NearDoor = false;
-            BreachingDoor = false;
-            Interacting = false;
-            if (!Bot.Mover.PathFollower.Moving)
-            {
-                BotOwner.Mover.MovementResume();
-                BotOwner.Mover.SprintPause(-1f);
-            }
-        }
-
-        public bool ShallPauseSprintForOpening()
-        {
-            if (!Interacting || !BreachingDoor)
-            {
-                return false;
-            }
-            return true;
-
-            var general = GlobalSettingsClass.Instance.General.Doors;
-            return
-                general.NoDoorAnimations == false ||
-                BreachingDoor == true ||
-                general.NewDoorOpening == false;
-        }
-
-        private bool ShallKickOpen(Door door, EInteractionType Etype)
+        public bool ShallKickOpen(Door door, EInteractionType Etype)
         {
             if (Etype != EInteractionType.Open)
             {
                 return false;
             }
-            if (!wantToKick())
+            if (!WantToKick())
             {
                 return false;
             }
@@ -432,9 +336,9 @@ namespace SAIN.SAINComponent.Classes.Mover
             return door.BreachSuccessRoll(breakInParameters.InteractionPosition);
         }
 
-        private bool wantToKick()
+        private bool WantToKick()
         {
-            var enemy = Bot.Enemy;
+            var enemy = Bot.GoalEnemy;
             if (enemy != null)
             {
                 if (Bot.Info.PersonalitySettings.General.KickOpenAllDoors)
@@ -461,137 +365,17 @@ namespace SAIN.SAINComponent.Classes.Mover
             return false;
         }
 
-        public void IgnoreCollisionWithDoor(Door door, float resetDelay)
+        public static bool IsDoorPullOpen(DoorDataStruct doorData, Vector3 botPosition)
         {
-            Collider player = Player?.CharacterController?.GetCollider();
-            if (player != null && door.Collider != null)
-            {
-                EFTPhysicsClass.IgnoreCollision(player, door.Collider, true);
-                Player.StartCoroutine(SetDoorCollisionAfterDelay(player, door.Collider, false, resetDelay));
-            }
+            Vector3 doorOpenPos = doorData.Link.Open2;
+            Vector3 doorPos = doorData.Link.transform.position;
+            Vector3 openDirection = (doorOpenPos - doorPos).normalized;
+            Vector3 botDirection = (botPosition - doorPos).normalized;
+            float dotProduct = Vector3.Dot(openDirection, botDirection);
+            return dotProduct > 0;
         }
 
-        public void Interact(DoorData doorInfo, EInteractionType Etype)
-        {
-            doorInfo.LastInteractTime = Time.time;
-            _lastInteractedInfo = doorInfo;
-
-            Door door = doorInfo.Door;
-            if (ShallKickOpen(door, Etype) || Etype == EInteractionType.Breach)
-            {
-                //Logger.LogDebug($"{BotOwner.name} Breaching Door {doorInfo.Link.Id}!");
-                BreachingDoor = true;
-                Etype = EInteractionType.Breach;
-            }
-            else
-            {
-                BreachingDoor = false;
-                door.Snap = EDoorState.None;
-            }
-
-            const float DOOR_INTERACTION_TIME_BREACH = 1.5f;
-            const float DOOR_INTERACTION_TIME_OPEN = 0.35f;
-            const float DOOR_INTERACTION_TIME_CLOSE = 0.1f;
-
-            _traversingEnd = Time.time;
-            switch (Etype)
-            {
-                case EInteractionType.Breach:
-                    _traversingEnd += DOOR_INTERACTION_TIME_BREACH;
-                    break;
-
-                case EInteractionType.Open:
-                    _traversingEnd += DOOR_INTERACTION_TIME_OPEN;
-                    break;
-
-                case EInteractionType.Close:
-                    _traversingEnd += DOOR_INTERACTION_TIME_CLOSE;
-                    break;
-
-                default:
-                    return;
-            }
-
-            if (Etype == EInteractionType.Breach ||
-                ModDetection.ProjectFikaLoaded ||
-                !GlobalSettingsClass.Instance.General.Doors.NoDoorAnimations)
-            {
-                //Logger.LogDebug($"{BotOwner.name} Executing [{Etype}] door interaction on {doorInfo.Link.Id}");
-                BotOwner.Mover.SprintPause(2f);
-                BotOwner.Mover.MovementPause(2f);
-                BotOwner.DoorOpener.CurrentDoorLink = doorInfo.Link;
-                BotOwner.DoorOpener.Interact(door, Etype);
-                Bot.Steering.LookToPoint(door.transform.position);
-                Interacting = true;
-                return;
-            }
-
-            //Logger.LogDebug($"{BotOwner.name} Auto Opening Door on {doorInfo.Link.Id}");
-
-            EDoorState state;
-            switch (Etype)
-            {
-                case EInteractionType.Open:
-                    state = EDoorState.Open;
-                    break;
-
-                case EInteractionType.Close:
-                    state = EDoorState.Shut;
-                    break;
-
-                default:
-                    Logger.LogError($"Door open type set wrong! {Etype}");
-                    return;
-            }
-
-            bool shallInvert = ShallInvertDoorAngle(door);
-            GameWorldComponent.Instance.Doors.ChangeDoorState(door, state, shallInvert);
-            BotManagerComponent.Instance.BotHearing.PlayAISound(PlayerComponent, SAINSoundType.Door, door.transform.position, 30f, 1f, true);
-        }
-
-        private bool ShallInvertDoorAngle(Door door)
-        {
-            if (!GlobalSettingsClass.Instance.General.Doors.InvertDoors)
-            {
-                return false;
-            }
-            var interactionParameters = door.GetInteractionParameters(BotOwner.Position);
-            if (interactionParameters.AnimationId == (door.DoorState is EDoorState.Locked ? (int)door.DoorKeyOpenInteraction : door.CalculateInteractionIndex(BotOwner.Position)))
-            {
-                return false;
-            }
-            return true;
-        }
-
-        // Token: 0x060010AF RID: 4271 RVA: 0x0004CED4 File Offset: 0x0004B0D4
-        public bool CheckWantToInteract(DoorData data, Vector3 botPosition)
-        {
-            NavMeshDoorLink link = data.Link;
-            botPosition += Vector3.up;
-            if (Mathf.Abs(botPosition.y - link.Open1.y) >= 0.5f)
-            {
-                return false;
-            }
-
-            switch (data.Door.DoorState)
-            {
-                case EDoorState.Open:
-                    return data.DotProduct < 0;
-
-                case EDoorState.Shut:
-                    return data.DotProduct > 0f;
-
-                default:
-                    return false;
-            }
-        }
-
-        private static bool _debugMode => SAINPlugin.DebugSettings.Gizmos.DrawDoorLinks;
-        private readonly List<NavMeshDoorLink> _doorsOnPath = new();
-        private DoorData _lastInteractedInfo;
-        private static readonly Dictionary<NavMeshDoorLink, linkObjects> _debugObjects = new();
-        public bool _interactingWithDoor;
-        private float _nextPosibleDoorInteractTime;
-        private float _traversingEnd;
+        public DoorDataStruct ActiveDoor = new();
+        private float _doorInteractionEndTime;
     }
 }

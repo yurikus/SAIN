@@ -56,18 +56,18 @@ namespace SAIN.Components.Extract
 
         public void OnGUI()
         {
-            DebugGizmos.OnGUIGame();
-            DebugGizmos.OnGUIDebug();
+            DebugGizmos.OnGUI();
 
             if (!DebugMode || !SAINPlugin.DebugSettings.Logs.DrawDebugLabels)
             {
                 return;
             }
 
-            GUIStyle guiStyle = new(GUI.skin.label);
-            guiStyle.alignment = TextAnchor.MiddleLeft;
-            guiStyle.fontSize = 14;
-            guiStyle.margin = new RectOffset(3, 3, 3, 3);
+            GUIStyle guiStyle = new(GUI.skin.label) {
+                alignment = TextAnchor.MiddleLeft,
+                fontSize = 14,
+                margin = new RectOffset(3, 3, 3, 3)
+            };
 
             foreach (ExfiltrationPoint ex in extractPositionFinders.Keys)
             {
@@ -95,13 +95,13 @@ namespace SAIN.Components.Extract
 
             foreach (Vector3 pathEndPoint in finder.PathEndpoints)
             {
-                DebugGizmos.Sphere(pathEndPoint, 1f, Color.blue, CheckExtractDelay);
+                DebugGizmos.DrawSphere(pathEndPoint, 1f, Color.blue, CheckExtractDelay);
             }
 
             if (finder.ExtractPosition.HasValue)
             {
                 Color color = finder.ValidPathFound ? Color.green : Color.red;
-                DebugGizmos.Sphere(finder.ExtractPosition.Value, 1f, color, CheckExtractDelay);
+                DebugGizmos.DrawSphere(finder.ExtractPosition.Value, 1f, color, CheckExtractDelay);
             }
         }
 

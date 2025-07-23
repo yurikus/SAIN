@@ -5,40 +5,29 @@ using System.Text;
 
 namespace SAIN.Layers.Combat.Solo
 {
-    internal class DogFightAction : CombatAction, ISAINAction
+    internal class DogFightAction(BotOwner bot) : BotAction(bot, "Dog Fight"), IBotAction
     {
-        public DogFightAction(BotOwner bot) : base(bot, "Dog Fight")
-        {
-        }
-
         public override void Update(CustomLayer.ActionData data)
         {
-            this.StartProfilingSample("Update");
-            Enemy Enemy = Bot.Decision.DogFightDecision.DogFightTarget ?? Bot.CurrentTarget.CurrentTargetEnemy;
+            Enemy Enemy = Bot.GoalEnemy;
             Bot.Mover.SetTargetPose(1f);
-            Shoot.ShootAnyVisibleEnemies(Enemy);
-            Bot.Steering.SteerByPriority(Enemy);
             Bot.Mover.DogFight.DogFightMove(true, Enemy);
-            this.EndProfilingSample();
         }
 
-        public override void Start()
+        public override void OnSteeringTicked()
         {
-            Toggle(true);
-            Bot.Mover.Sprint(false);
-            BotOwner.Mover.SprintPause(0.5f);
+            Enemy enemy = Bot.GoalEnemy;
+            TryShootAnyTarget(enemy);
+            if (!Bot.Steering.SteerByPriority(enemy, false))
+            {
+                Bot.Steering.LookToLastKnownEnemyPosition(enemy);
+            }
         }
 
         public override void Stop()
         {
-            Toggle(false);
+            base.Stop();
             Bot.Mover.DogFight.ResetDogFightStatus();
-            BotOwner.MovementResume();
-        }
-
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
         }
 
         public override void BuildDebugText(StringBuilder stringBuilder)

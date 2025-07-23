@@ -1,28 +1,17 @@
 ﻿using DrakiaXYZ.BigBrain.Brains;
 using EFT;
-using SAIN.Classes.Coverfinder;
+using SAIN.SAINComponent.Classes.EnemyClasses;
+using SAIN.SAINComponent.SubComponents.CoverFinder;
 using System.Collections.Generic;
 using System.Text;
 using UnityEngine;
 
 namespace SAIN.Layers.Combat.Solo.Cover
 {
-    internal class ShiftCoverAction : CombatAction, ISAINAction
+    internal class ShiftCoverAction(BotOwner bot) : BotAction(bot, nameof(ShiftCoverAction)), IBotAction
     {
-        public ShiftCoverAction(BotOwner bot) : base(bot, nameof(ShiftCoverAction))
-        {
-        }
-
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
-        }
-
         public override void Update(CustomLayer.ActionData data)
         {
-            this.StartProfilingSample("Update");
-            Shoot.ShootAnyVisibleEnemies(Bot.Enemy);
-            Bot.Steering.SteerByPriority(Bot.Enemy);
             if (NewPoint == null
                 && FindPointToGo())
             {
@@ -37,13 +26,21 @@ namespace SAIN.Layers.Combat.Solo.Cover
             {
                 Bot.Mover.SetTargetMoveSpeed(GetSpeed());
                 Bot.Mover.SetTargetPose(GetPose());
-                Bot.Mover.GoToPoint(NewPoint.Position, out _);
+                Bot.Mover.GoToCoverPoint(NewPoint, false);
             }
             else
             {
                 Bot.Decision.EnemyDecisions.ShiftCoverComplete = true;
             }
-            this.EndProfilingSample();
+        }
+
+        public override void OnSteeringTicked()
+        {
+            Enemy enemy = Bot.GoalEnemy;
+            if (!Shoot.ShootAnyVisibleEnemies(enemy) && !Bot.Suppression.TrySuppressAnyEnemy(enemy, Bot.EnemyController.KnownEnemies))
+            {
+            }
+            Bot.Steering.SteerByPriority(enemy);
         }
 
         private float GetSpeed()
@@ -87,9 +84,8 @@ namespace SAIN.Layers.Combat.Solo.Cover
                             for (int j = 0; j < UsedPoints.Count; j++)
                             {
                                 if ((UsedPoints[j].Position - shiftCoverTarget.Position).sqrMagnitude > 5f
-                                    && Bot.Mover.GoToPoint(shiftCoverTarget.Position, out _))
+                                    && Bot.Mover.GoToCoverPoint(shiftCoverTarget, false))
                                 {
-                                    Bot.Cover.CoverInUse = shiftCoverTarget;
                                     NewPoint = shiftCoverTarget;
                                     return true;
                                 }
@@ -107,7 +103,7 @@ namespace SAIN.Layers.Combat.Solo.Cover
 
         public override void Start()
         {
-            Toggle(true);
+            base.Start();
             Bot.Decision.EnemyDecisions.ShiftCoverComplete = false;
         }
 
@@ -116,8 +112,7 @@ namespace SAIN.Layers.Combat.Solo.Cover
 
         public override void Stop()
         {
-            Toggle(false);
-            Bot.Cover.CheckResetCoverInUse();
+            base.Stop();
             NewPoint = null;
             UsedPoints.Clear();
         }
@@ -128,21 +123,12 @@ namespace SAIN.Layers.Combat.Solo.Cover
             var cover = Bot.Cover;
             stringBuilder.AppendLabeledValue("CoverFinder State", $"{cover.CurrentCoverFinderState}", Color.white, Color.yellow, true);
             stringBuilder.AppendLabeledValue("Cover Count", $"{cover.CoverPoints.Count}", Color.white, Color.yellow, true);
-            if (Bot.CurrentTargetPosition != null)
-            {
-                stringBuilder.AppendLabeledValue("Current Target Position", $"{Bot.CurrentTargetPosition.Value}", Color.white, Color.yellow, true);
-            }
-            else
-            {
-                stringBuilder.AppendLabeledValue("Current Target Position", null, Color.white, Color.yellow, true);
-            }
-
             if (NewPoint != null)
             {
                 stringBuilder.AppendLine("Cover In Use");
                 stringBuilder.AppendLabeledValue("Status", $"{NewPoint.StraightDistanceStatus}", Color.white, Color.yellow, true);
                 stringBuilder.AppendLabeledValue("Height / Value", $"{NewPoint.CoverHeight} {NewPoint.HardData.Value}", Color.white, Color.yellow, true);
-                stringBuilder.AppendLabeledValue("Path Length", $"{NewPoint.PathLength}", Color.white, Color.yellow, true);
+                stringBuilder.AppendLabeledValue("Path Length", $"{NewPoint.PathData.PathLength}", Color.white, Color.yellow, true);
                 stringBuilder.AppendLabeledValue("Straight Distance", $"{(NewPoint.Position - Bot.Position).magnitude}", Color.white, Color.yellow, true);
             }
         }

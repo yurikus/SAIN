@@ -6,30 +6,25 @@ using UnityEngine.AI;
 
 namespace SAIN.Layers.Combat.Run
 {
-    internal class RunningAction : CombatAction, ISAINAction
+    internal class RunningAction(BotOwner bot) : BotAction(bot, nameof(RunningAction)), IBotAction
     {
-        public RunningAction(BotOwner bot) : base(bot, nameof(RunningAction))
-        {
-        }
-
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
-        }
-
         public override void Update(CustomLayer.ActionData data)
         {
             Bot.Mover.SetTargetPose(1f);
             Bot.Mover.SetTargetMoveSpeed(1f);
 
-            if (nextRandomRunTime > Time.time && (_runDestination - Bot.Position).sqrMagnitude < 1f)
+
+            if (!Bot.Mover.Moving)
+                nextRandomRunTime = 0f;
+            else if (nextRandomRunTime > Time.time && (_runDestination - Bot.Position).sqrMagnitude < 2f)
             {
                 nextRandomRunTime = 0f;
             }
 
-            if (!Bot.Mover.PathFollower.Running
-                && findRandomPlace(out var path)
-                && Bot.Mover.RunToPoint(_runDestination, SAINComponent.Classes.Mover.ESprintUrgency.High, false))
+            if (nextRandomRunTime > Time.time)
+                return;
+
+            if (findRandomPlace(out var path) && Bot.Mover.RunToPoint(_runDestination, false, -1, SAINComponent.Classes.Mover.ESprintUrgency.High, true))
             {
                 nextRandomRunTime = Time.time + 20f;
             }
@@ -37,11 +32,6 @@ namespace SAIN.Layers.Combat.Run
 
         private Vector3 _runDestination;
         private float nextRandomRunTime;
-
-        public override void Start()
-        {
-            Toggle(true);
-        }
 
         private bool findRandomPlace(out NavMeshPath path)
         {
@@ -62,17 +52,10 @@ namespace SAIN.Layers.Combat.Run
             return false;
         }
 
-        public override void Stop()
-        {
-            Toggle(false);
-            Bot.Mover.PathFollower.Cancel();
-        }
-
         public override void BuildDebugText(StringBuilder stringBuilder)
         {
             stringBuilder.AppendLine("Run Info");
-            var cover = Bot.Cover;
-            stringBuilder.AppendLabeledValue("Run State", $"{Bot.Mover.PathFollower.MoveData.CurrentSprintStatus}", Color.white, Color.yellow, true);
+            stringBuilder.AppendLabeledValue("Run State", $"{Bot.Mover.ActivePath?.CurrentSprintStatus}", Color.white, Color.yellow, true);
         }
     }
 }

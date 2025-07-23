@@ -15,9 +15,6 @@ namespace SAIN.SAINComponent.Classes.Decision
         private static readonly float RushEnemyMaxPathDistance = 10f;
         private static readonly float RushEnemyMaxPathDistanceSprint = 20f;
         private static readonly float RushEnemyLowAmmoRatio = 0.5f;
-        private static readonly float RunToCoverTime = 1.5f;
-        private static readonly float RunToCoverTimeRandomMin = 0.66f;
-        private static readonly float RunToCoverTimeRandomMax = 1.33f;
         private const float FREEZE_MAX_DISTANCE = 70;
         private const float FREEZE_MIN_TIMESINCESEEN = 240f;
         private const float FREEZE_MAX_TIMESINCEHEARD = 80f;
@@ -41,7 +38,7 @@ namespace SAIN.SAINComponent.Classes.Decision
                 result = ECombatDecision.None;
                 return false;
             }
-            DecisionReasons.Clear();
+            if (SAINPlugin.DebugMode) DecisionReasons.Clear();
 
             BotWeaponManager weaponManager = BotOwner.WeaponManager;
             if (weaponManager == null || !weaponManager.HaveBullets || weaponManager.Reload.Reloading)
@@ -51,14 +48,84 @@ namespace SAIN.SAINComponent.Classes.Decision
             }
 
             string reason = string.Empty;
-            DecisionReasons.AppendLine($"1. I've Got Bullets.");
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"1. I've Got Bullets.");
 
-            if (shallDogFight(enemy, out reason))
+            bool canTakeAggressiveAction = CanBeAggressive(ref reason);
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"2. CanTakeAggroActions?: [{canTakeAggressiveAction}, {reason}]");
+
+            bool shallShoot = shallStandAndShoot(enemy, out reason, knownEnemies);
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"2. Shall Shoot: [{shallShoot}, {reason}]");
+            if (shallShoot)
             {
-                result = ECombatDecision.DogFight;
+                if (Bot.Decision.CurrentCombatDecision != ECombatDecision.StandAndShoot)
+                {
+                    Bot.Info.CalcHoldGroundDelay();
+                }
+                result = ECombatDecision.StandAndShoot;
+                return true;
+            }
+            bool shallShootDistant = shallShootDistantEnemy(enemy, out reason);
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"3. Shall Shoot Distant: [{shallShootDistant}, {reason}]");
+            if (shallShootDistant)
+            {
+                result = ECombatDecision.ShootDistantEnemy;
                 return true;
             }
 
+            if (canTakeAggressiveAction)
+            {
+                bool shallRush = shallRushEnemy(enemy, out reason);
+                if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"4. Shall Rush: [{shallRush}, {reason}]");
+                if (shallRush)
+                {
+                    result = ECombatDecision.RushEnemy;
+                    return true;
+                }
+
+                bool shallThrowNade = shallThrowGrenade(enemy, out reason);
+                if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"5. Shall Throw Nade: [{shallThrowNade}, {reason}]");
+                if (shallThrowNade)
+                {
+                    result = ECombatDecision.ThrowGrenade;
+                    return true;
+                }
+
+                bool search = shallSearch(enemy, out reason);
+                if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"6. Shall Search: [{search}, {reason}]");
+                if (search)
+                {
+                    if (Bot.Decision.CurrentCombatDecision != ECombatDecision.Search)
+                    {
+                        enemy.Status.NumberOfSearchesStarted++;
+                    }
+                    result = ECombatDecision.Search;
+                    return true;
+                }
+            }
+
+            bool freeze = shallFreezeAndWait(enemy, out reason);
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"7. Shall Freeze: [{freeze}, {reason}]");
+            if (freeze)
+            {
+                result = ECombatDecision.Freeze;
+                return true;
+            }
+
+            bool shift = shallShiftCover(enemy, out reason);
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"8. Shall Shift Cover: [{shift}, {reason}]");
+            if (shift)
+            {
+                result = ECombatDecision.ShiftCover;
+                return true;
+            }
+
+            if (SAINPlugin.DebugMode) DecisionReasons.AppendLine($"8. Seek Cover: [{true}, {Bot.Cover.CoverSeekingState}]");
+            result = ECombatDecision.SeekCover;
+            return true;
+        }
+
+        private bool CanBeAggressive(ref string reason)
+        {
             bool canTakeAggressiveAction = true;
             var suppState = Bot.Suppression.CurrentState;
             switch (suppState)
@@ -73,100 +140,7 @@ namespace SAIN.SAINComponent.Classes.Decision
                     break;
             }
 
-            DecisionReasons.AppendLine($"2. CanTakeAggroActions?: [{canTakeAggressiveAction}, {reason}]");
-            if (canTakeAggressiveAction)
-            {
-                bool shallShoot = shallStandAndShoot(enemy, out reason, knownEnemies);
-                DecisionReasons.AppendLine($"2. Shall Shoot: [{shallShoot}, {reason}]");
-                if (shallShoot)
-                {
-                    if (Bot.Decision.CurrentCombatDecision != ECombatDecision.StandAndShoot)
-                    {
-                        Bot.Info.CalcHoldGroundDelay();
-                    }
-                    result = ECombatDecision.StandAndShoot;
-                    return true;
-                }
-
-                bool shallShootDistant = shallShootDistantEnemy(enemy, out reason);
-                DecisionReasons.AppendLine($"3. Shall Shoot Distant: [{shallShootDistant}, {reason}]");
-                if (shallShootDistant)
-                {
-                    result = ECombatDecision.ShootDistantEnemy;
-                    return true;
-                }
-
-                bool shallRush = shallRushEnemy(enemy, out reason);
-                DecisionReasons.AppendLine($"4. Shall Rush: [{shallRush}, {reason}]");
-                if (shallRush)
-                {
-                    result = ECombatDecision.RushEnemy;
-                    return true;
-                }
-
-                bool shallThrowNade = shallThrowGrenade(enemy, out reason);
-                DecisionReasons.AppendLine($"5. Shall Throw Nade: [{shallThrowNade}, {reason}]");
-                if (shallThrowNade)
-                {
-                    result = ECombatDecision.ThrowGrenade;
-                    return true;
-                }
-
-                bool search = shallSearch(enemy, out reason);
-                DecisionReasons.AppendLine($"6. Shall Search: [{search}, {reason}]");
-                if (search)
-                {
-                    if (Bot.Decision.CurrentCombatDecision != ECombatDecision.Search)
-                    {
-                        enemy.Status.NumberOfSearchesStarted++;
-                    }
-                    result = ECombatDecision.Search;
-                    return true;
-                }
-            }
-
-            bool freeze = shallFreezeAndWait(enemy, out reason);
-            DecisionReasons.AppendLine($"7. Shall Freeze: [{freeze}, {reason}]");
-            if (freeze)
-            {
-                result = ECombatDecision.Freeze;
-                return true;
-            }
-
-            bool shift = shallShiftCover(enemy, out reason);
-            DecisionReasons.AppendLine($"8. Shall Shift Cover: [{shift}, {reason}]");
-            if (shift)
-            {
-                result = ECombatDecision.ShiftCover;
-                return true;
-            }
-
-            bool move = shallMoveToCover(out reason);
-            DecisionReasons.AppendLine($"8. Shall MoveToCover: [{move}, {reason}]");
-            if (move)
-            {
-                result = ECombatDecision.MoveToCover;
-                bool run = shallRunForCover(enemy, out reason);
-                DecisionReasons.AppendLine($"8-1. Shall RunToCover: [{run}, {reason}]");
-
-                if (run)
-                {
-                    result = ECombatDecision.RunToCover;
-                }
-                return true;
-            }
-            StartRunCoverTimer = 0f;
-            bool hold = shallHoldInCover(out reason);
-            DecisionReasons.AppendLine($"9. Shall HoldinCover: [{hold}, {reason}]");
-            if (hold)
-            {
-                result = ECombatDecision.HoldInCover;
-                return true;
-            }
-
-            DecisionReasons.AppendLine($"10. No Decision?");
-            result = ECombatDecision.DebugNoDecision;
-            return false;
+            return canTakeAggressiveAction;
         }
 
         private bool shallFreezeAndWait(Enemy enemy, out string reason)
@@ -314,36 +288,34 @@ namespace SAIN.SAINComponent.Classes.Decision
                 return true;
             }
 
-            var CurrentDecision = Bot.Decision.CurrentCombatDecision;
-
-            if (CurrentDecision == ECombatDecision.HoldInCover && Bot.Info.PersonalitySettings.Cover.CanShiftCoverPosition)
+            if (Bot.Cover.CoverInUse != null &&
+                Bot.Info.PersonalitySettings.Cover.CanShiftCoverPosition &&
+                Bot.Decision.TimeSinceChangeDecision > ShiftCoverChangeDecisionTime &&
+                TimeForNewShift < Time.time)
             {
-                if (Bot.Decision.TimeSinceChangeDecision > ShiftCoverChangeDecisionTime && TimeForNewShift < Time.time)
+                if (enemy != null)
                 {
-                    if (enemy != null)
-                    {
-                        if (enemy.Seen && !enemy.IsVisible && enemy.TimeSinceSeen > ShiftCoverTimeSinceSeen)
-                        {
-                            TimeForNewShift = Time.time + ShiftCoverNewCoverTime;
-                            ShiftResetTimer = Time.time + ShiftCoverResetTime;
-                            reason = "enemyNotSeen";
-                            return true;
-                        }
-                        if (!enemy.Seen && enemy.KnownPlaces.TimeSinceLastKnownUpdated > ShiftCoverTimeSinceEnemyCreated)
-                        {
-                            TimeForNewShift = Time.time + ShiftCoverNewCoverTime;
-                            ShiftResetTimer = Time.time + ShiftCoverResetTime;
-                            reason = "lastKnownNotUpdated";
-                            return true;
-                        }
-                    }
-                    if (enemy == null && Bot.Decision.TimeSinceChangeDecision > ShiftCoverNoEnemyResetTime)
+                    if (enemy.Seen && !enemy.IsVisible && enemy.TimeSinceSeen > ShiftCoverTimeSinceSeen)
                     {
                         TimeForNewShift = Time.time + ShiftCoverNewCoverTime;
                         ShiftResetTimer = Time.time + ShiftCoverResetTime;
-                        reason = "timeDecisionMade";
+                        reason = "enemyNotSeen";
                         return true;
                     }
+                    if (!enemy.Seen && enemy.KnownPlaces.TimeSinceLastKnownUpdated > ShiftCoverTimeSinceEnemyCreated)
+                    {
+                        TimeForNewShift = Time.time + ShiftCoverNewCoverTime;
+                        ShiftResetTimer = Time.time + ShiftCoverResetTime;
+                        reason = "lastKnownNotUpdated";
+                        return true;
+                    }
+                }
+                if (enemy == null && Bot.Decision.TimeSinceChangeDecision > ShiftCoverNoEnemyResetTime)
+                {
+                    TimeForNewShift = Time.time + ShiftCoverNewCoverTime;
+                    ShiftResetTimer = Time.time + ShiftCoverResetTime;
+                    reason = "timeDecisionMade";
+                    return true;
                 }
             }
 
@@ -374,47 +346,6 @@ namespace SAIN.SAINComponent.Classes.Decision
             return false;
         }
 
-        private bool shallDogFight(Enemy enemy, out string reason)
-        {
-            if (Bot.Decision.CurrentSelfDecision != ESelfDecision.None || BotOwner.WeaponManager.Reload.Reloading)
-            {
-                reason = "selfDecisionOrReloading";
-                return false;
-            }
-
-            if (Bot.Decision.CurrentCombatDecision == ECombatDecision.RushEnemy)
-            {
-                reason = "rushingEnemy";
-                return false;
-            }
-
-            //var currentSolo = Bot.Decision.CurrentSoloDecision;
-            //if (Time.time - Bot.Cover.LastHitTime < 2f
-            //    && currentSolo != SoloDecision.RunAway
-            //    && currentSolo != SoloDecision.RunToCover
-            //    && currentSolo != SoloDecision.Retreat
-            //    && currentSolo != SoloDecision.MoveToCover)
-            //{
-            //    reason = "shotInCover";
-            //    ShotInCover = true;
-            //    return true;
-            //}
-
-            if (Bot.Cover.SpottedInCover)
-            {
-                reason = "coverSpotted";
-                return true;
-            }
-            if (enemy != null && enemy.EPathDistance == EPathDistance.VeryClose && enemy.IsVisible)
-            {
-                reason = "enemyClose";
-                return true;
-            }
-
-            reason = string.Empty;
-            return false;
-        }
-
         private bool shallMoveToEngage(Enemy enemy)
         {
             if (Bot.Suppression.IsSuppressed)
@@ -434,7 +365,7 @@ namespace SAIN.SAINComponent.Classes.Decision
             {
                 return false;
             }
-            if (decision == ECombatDecision.Retreat || decision == ECombatDecision.MoveToCover || decision == ECombatDecision.RunToCover)
+            if (decision == ECombatDecision.Retreat || (decision == ECombatDecision.SeekCover && Bot.Cover.CoverInUse == null))
             {
                 return false;
             }
@@ -476,61 +407,6 @@ namespace SAIN.SAINComponent.Classes.Decision
             return false;
         }
 
-        private bool shallRunForCover(Enemy enemy, out string reason)
-        {
-            if (!BotOwner.CanSprintPlayer)
-            {
-                reason = "cantSprint";
-                return false;
-            }
-
-            if (Bot.Cover.CoverPoints.Count == 0)
-            {
-                reason = "noCoverPoints";
-                return false;
-            }
-
-            if (!enemy.IsVisible &&
-                (!enemy.Seen || enemy.TimeSinceSeen > 3f))
-            {
-                //reason = "runNow cantSeeEnemy";
-                //return true;
-            }
-
-            if (enemy.IsSniper && GlobalSettings.Mind.ENEMYSNIPER_ALWAYS_SPRINT_COVER)
-            {
-                reason = "EnemySniperRun";
-                return true;
-            }
-
-            if (StartRunCoverTimer < Time.time)
-            {
-                reason = "timeToRun";
-                return true;
-            }
-
-            reason = "dontRunYet";
-            return false;
-        }
-
-        private bool shallMoveToCover(out string reason)
-        {
-            if (Bot.Cover.InCover)
-            {
-                reason = "inCover";
-                return false;
-            }
-
-            var CurrentDecision = Bot.Decision.CurrentCombatDecision;
-            if (CurrentDecision != ECombatDecision.MoveToCover && CurrentDecision != ECombatDecision.RunToCover)
-            {
-                StartRunCoverTimer = Time.time + RunToCoverTime * UnityEngine.Random.Range(RunToCoverTimeRandomMin, RunToCoverTimeRandomMax);
-            }
-
-            reason = "notInCover";
-            return true;
-        }
-
         private bool shallSearch(Enemy enemy, out string reason)
         {
             bool shallSearch = Bot.Search.SearchDecider.ShallStartSearch(enemy, out SearchReasonsStruct reasons);
@@ -545,17 +421,6 @@ namespace SAIN.SAINComponent.Classes.Decision
                 reason = "cantSearch";
             }
             return shallSearch;
-        }
-
-        public bool shallHoldInCover(out string reason)
-        {
-            if (Bot.Cover.InCover)
-            {
-                reason = "inCover";
-                return true;
-            }
-            reason = "notInCover";
-            return false;
         }
 
         private bool shallStandAndShoot(Enemy enemy, out string reason, EnemyList KnownEnemies)
@@ -626,7 +491,7 @@ namespace SAIN.SAINComponent.Classes.Decision
                 reason = "holdingFromTime";
                 return true;
             }
-            else if (Bot.Cover.CheckLimbsForCover())
+            else if (Bot.Cover.CheckLimbsForCover(enemy))
             {
                 reason = "holdingHaveSomeCover";
                 return true;
@@ -643,7 +508,6 @@ namespace SAIN.SAINComponent.Classes.Decision
         private float ShiftCoverNewCoverTime => CoverSettings.ShiftCoverNewCoverTime;
         private float ShiftCoverResetTime => CoverSettings.ShiftCoverResetTime;
 
-        private float StartRunCoverTimer;
         private float _nextShootDistTargetTime;
         private float _endShootDistTargetTime;
         private float TimeForNewShift;

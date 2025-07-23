@@ -14,7 +14,43 @@ namespace SAIN.Components.PlayerComponentSpace
         public Vector3 OwnerLookDirection;
 
         public DirectionData MainData;
-        public BodyPartDirectionData[] BodyParts;
+
+        public static PlayerDirectionData GetUpdatedDirectionData(PlayerDirectionData data, PlayerComponent Owner, PlayerComponent OtherPlayer)
+        {
+            var Transform = Owner.Transform;
+            data.OwnerPosition = Transform.Position;
+            data.OwnerLookDirection = Transform.LookDirection;
+            data.OwnerViewPosition = Transform.EyePosition;
+            data.MainData.Position = OtherPlayer.Position;
+            return data;
+        }
+    }
+    
+    public struct DirectionCache
+    {
+        public DirectionCache(Vector3 start, Vector3 end)
+        {
+            Vector3 dir = end - start;
+            Direction = dir;
+            DirectionNormalized = dir.normalized;
+            float sqrMag = dir.sqrMagnitude;
+            SqrMagnitude = sqrMag;
+            Magnitude = Mathf.Sqrt(sqrMag);
+        }
+
+        public DirectionCache(Vector3 direction)
+        {
+            Direction = direction;
+            DirectionNormalized = direction.normalized;
+            float sqrMag = direction.sqrMagnitude;
+            SqrMagnitude = sqrMag;
+            Magnitude = Mathf.Sqrt(sqrMag);
+        }
+
+        public Vector3 Direction;
+        public Vector3 DirectionNormalized;
+        public float Magnitude;
+        public float SqrMagnitude;
     }
 
     public struct DirectionData
@@ -64,18 +100,10 @@ namespace SAIN.Components.PlayerComponentSpace
     {
         public PlayerDistanceData(PlayerComponent OtherPlayer)
         {
-            var bodyParts = OtherPlayer.BodyParts.PartsArray;
             Data = new() {
                 MainData = new(),
-                BodyParts = new BodyPartDirectionData[bodyParts.Length]
             };
-            for (int i = 0; i < bodyParts.Length; i++)
-            {
-                Data.BodyParts[i] = new(bodyParts[i].Type);
-            }
         }
-
-        public PlayerDirectionData GetPlayerDirectionData() => Data;
 
         public void SetPlayerDirectionData(PlayerDirectionData data)
         {
@@ -83,36 +111,6 @@ namespace SAIN.Components.PlayerComponentSpace
             //foreach (var part in data.BodyParts)
             //    if (BodyPartDirectionData.ContainsKey(part.BodyPart))
             //        BodyPartDirectionData[part.BodyPart] = part;
-        }
-
-        public PlayerDirectionData GetUpdatedDirectionData(PlayerComponent Owner, PlayerComponent OtherPlayer)
-        {
-            PlayerDirectionData data = Data;
-
-            // Prepare the owner's positions
-            PersonTransformClass Transform = Owner.Transform;
-            data.OwnerPosition = Transform.Position;
-            data.OwnerLookDirection = Transform.LookDirection;
-            data.OwnerViewPosition = Transform.EyePosition;
-
-            // Prepare the new positions for the other player, and each body part.
-            data.MainData.Position = OtherPlayer.Position;
-            //PartDictionary otherPlayerParts = OtherPlayer.BodyParts.Parts;
-            //var otherPlayerPartDirections = data.BodyParts;
-            //for (int i = 0; i < otherPlayerPartDirections.Length; i++)
-            //{
-            //    if (otherPlayerParts.TryGetValue(otherPlayerPartDirections[i].BodyPart, out SAINBodyPart value))
-            //    {
-            //        otherPlayerPartDirections[i].DirectionData.Position = value.Transform.position;
-            //    }
-            //    else
-            //    {
-            //        otherPlayerPartDirections[i].DirectionData.Position = Vector3.zero;
-            //    }
-            //}
-
-            Data = data;
-            return Data;
         }
 
         public PlayerDirectionData Data { get; private set; }

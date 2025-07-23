@@ -16,31 +16,27 @@ namespace SAIN.SAINComponent.Classes.Mover
 
         public override void ManualUpdate()
         {
-            if (Player.IsSprintEnabled)
+            if (Bot.Mover.Running)
             {
-                _stopSprintAndPoseChangeTime = Time.time + 1f;
+                _stopSprintAndPoseChangeTime = Time.time + 0.5f;
             }
-            if (Bot.SAINLayersActive)
+            if (Bot.SAINLayersActive || Bot.HasEnemy)
             {
-                float deltaTime = GameWorldComponent.WorldTickDeltaTime;
+                float deltaTime = Time.fixedDeltaTime;
                 if (_stopSprintAndPoseChangeTime > Time.time)
                 {
                     PoseValue.Set(1);
                     PoseValue.Get(deltaTime);
                     SetPlayerPoseLevel(1);
-                    SpeedValue.Set(1);
-                    SpeedValue.Get(deltaTime);
-                    SetPlayerSpeed(1);
                     return;
                 }
                 SetPlayerPoseLevel(PoseValue.Get(deltaTime));
-                SetPlayerSpeed(SpeedValue.Get(deltaTime));
             }
         }
 
         private void SetPlayerPoseLevel(float value)
         {
-            if (Player.IsInPronePose || Bot.Mover.Crawling)
+            if (Player.IsInPronePose)
             {
                 return;
             }
@@ -69,13 +65,17 @@ namespace SAIN.SAINComponent.Classes.Mover
             }
         }
 
-        public bool SetPoseToCover()
+        public bool SetPoseToCover(Enemy enemy)
         {
+            if (enemy == null)
+            {
+                return false;
+            }
             if (!Bot.Info.FileSettings.Move.AUTOCROUCH_TOGGLE || !GlobalSettingsClass.Instance.Move.AUTOCROUCH_TOGGLE)
             {
                 return false;
             }
-            FindObjectsInFront();
+            FindObjectsInFront(enemy);
             return SetTargetPose(ObjectTargetPoseCover);
         }
 
@@ -87,7 +87,7 @@ namespace SAIN.SAINComponent.Classes.Mover
 
         private bool canChangePose()
         {
-            return _stopSprintAndPoseChangeTime < Time.time && !Player.IsInPronePose && !Bot.Mover.Crawling;
+            return _stopSprintAndPoseChangeTime < Time.time && !Player.IsInPronePose;// && !Bot.Mover.Crawling;
         }
 
         private float _stopSprintAndPoseChangeTime;
@@ -100,13 +100,13 @@ namespace SAIN.SAINComponent.Classes.Mover
         public bool ObjectInFront => ObjectTargetPoseCover != null;
         public float? ObjectTargetPoseCover { get; private set; }
 
-        private void FindObjectsInFront()
+        private void FindObjectsInFront(Enemy enemy)
         {
             if (UpdateFindObjectTimer < Time.time)
             {
-                UpdateFindObjectTimer = Time.time + 0.5f;
+                UpdateFindObjectTimer = Time.time + 0.33f;
 
-                if (FindCrouchFromCover(out float pose1))
+                if (FindCrouchFromCover(enemy, out float pose1))
                 {
                     ObjectTargetPoseCover = pose1;
                 }
@@ -120,15 +120,12 @@ namespace SAIN.SAINComponent.Classes.Mover
         private float UpdateFindObjectTimer { get; set; }
         private float UpdateFindObjectInCoverTimer { get; set; }
 
-        private bool FindCrouchFromCover(out float targetPose, bool useCollider = false)
+        private bool FindCrouchFromCover(Enemy enemy, out float targetPose, bool useCollider = false)
         {
             targetPose = 1f;
-            if ((Bot.AILimit.CurrentAILimit == AILimitSetting.None || Bot.Enemy?.IsAI == false))
-            {
-                Enemy enemy = Bot.Enemy;
-                if (enemy?.LastKnownPosition != null)
+            //if ((Bot.AILimit.CurrentAILimit == AILimitSetting.None || Bot.GoalEnemy?.IsAI == false))
+                if (enemy.FindLookPoint(out Vector3 position, out _))
                 {
-                    Vector3 position = enemy.LastKnownPosition.Value + Vector3.up;
                     if (useCollider)
                     {
                         targetPose = FindCrouchHeightColliderSphereCast(position);
@@ -138,7 +135,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                         targetPose = FindCrouchHeightRaycast(position);
                     }
                 }
-            }
+            //}
             return targetPose < 1f;
         }
 
@@ -155,7 +152,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             float targetHeight = StartHeight;
             for (int i = 0; i <= max; i++)
             {
-                DebugGizmos.Ray(start, direction, Color.red, rayLength, 0.05f, true, 0.5f, true);
+                DebugGizmos.Ray(start, direction, Color.red, rayLength, 0.05f, 0.5f, true);
                 if (Physics.Raycast(start, direction, rayLength, Mask))
                 {
                     return FindCrouchHeight(targetHeight);

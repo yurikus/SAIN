@@ -2,6 +2,7 @@
 using EFT;
 using SAIN.Components;
 using SAIN.Helpers.Events;
+using SAIN.Layers;
 using SAIN.Models.Enums;
 using UnityEngine;
 
@@ -14,6 +15,12 @@ namespace SAIN.SAINComponent.Classes
         private const float ACTIVATE_STANDBY_CHECK_FREQ = 3f;
 
         public ESAINLayer ActiveLayer { get; private set; }
+        public IBotAction CurrentAction { get; private set; }
+
+        public void SetCurrentAction(IBotAction action)
+        {
+            CurrentAction = action;
+        }
 
         public bool BotActive => BotActiveToggle.Value;
         public ToggleEvent BotActiveToggle { get; } = new ToggleEvent();
@@ -35,12 +42,14 @@ namespace SAIN.SAINComponent.Classes
                 BotStandByToggle.CheckToggle(true);
                 ActiveLayer = ESAINLayer.None;
                 SAINLayersActiveToggle.CheckToggle(false);
+                Bot.Mover.Stop();
+                CurrentAction = null;
             }
         }
 
         public void SetInCombat(bool inCombat)
         {
-            BotInCombatToggle.CheckToggle(!inCombat);
+            BotInCombatToggle.CheckToggle(inCombat);
         }
 
         public void SetActiveLayer(ESAINLayer layer)
@@ -53,7 +62,15 @@ namespace SAIN.SAINComponent.Classes
             CheckGameEnding();
             CheckBotActive();
             CheckStandBy();
+
+            bool wasActive = SAINLayersActiveToggle.Value;
             SAINLayersActiveToggle.CheckToggle(ActiveLayer != ESAINLayer.None);
+            bool activeNow = SAINLayersActiveToggle.Value;
+            if (wasActive && !activeNow)
+            {
+                Bot.Mover.Stop();
+                CurrentAction = null;
+            }
         }
 
         private void CheckBotActive()
@@ -63,7 +80,9 @@ namespace SAIN.SAINComponent.Classes
 
             if (!GameEnding &&
                 !BotActive &&
-                Bot.Person.ActivationClass.BotActive)
+                BotOwner != null && 
+                BotOwner.BotState == EBotState.Active && 
+                BotOwner.StandBy.StandByType == BotStandByType.active)
             {
                 Logger.LogWarning($"Bot not active but should be!");
                 SetActive(true);
@@ -72,8 +91,8 @@ namespace SAIN.SAINComponent.Classes
 
         private void CheckStandBy()
         {
-            bool standby = BotOwner?.StandBy?.StandByType != BotStandByType.active;
-            if (standby && BotActive)
+            bool standby = BotActive && BotOwner?.StandBy?.StandByType != BotStandByType.active;
+            if (standby)
             {
                 if (Bot.HasEnemy)
                 {
@@ -87,6 +106,12 @@ namespace SAIN.SAINComponent.Classes
                     BotOwner.StandBy.Activate();
                     standby = false;
                 }
+            }
+
+            if (standby)
+            {
+                Bot.Mover.Stop();
+                CurrentAction = null;
             }
 
             BotStandByToggle.CheckToggle(standby);
@@ -121,14 +146,12 @@ namespace SAIN.SAINComponent.Classes
         public override void Init()
         {
             SetActive(true);
-            Bot.Person.ActivationClass.OnBotActiveChanged += SetActive;
             base.Init();
         }
 
         public override void Dispose()
         {
             SetActive(false);
-            Bot.Person.ActivationClass.OnBotActiveChanged -= SetActive;
             base.Dispose();
         }
 

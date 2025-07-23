@@ -1,22 +1,146 @@
 ﻿using EFT;
+using EFT.InventoryLogic;
 using HarmonyLib;
 using RootMotion.FinalIK;
-using SAIN.Classes.Coverfinder;
+
 using SAIN.Components;
 using SAIN.Components.PlayerComponentSpace;
 using SAIN.Helpers;
 using SAIN.Preset.BotSettings.SAINSettings.Categories;
 using SAIN.Preset.GlobalSettings;
-using SAIN.SAINComponent.Classes;
 using SAIN.SAINComponent.Classes.EnemyClasses;
+using SAIN.SAINComponent.SubComponents.CoverFinder;
 using SPT.Reflection.Patching;
 using System.Reflection;
 using System.Text;
 using UnityEngine;
-using HitAffectClass = GClass601;
+using HitAffectClass = GClass583;
 
 namespace SAIN.Patches.Shoot.Aim
 {
+    internal class WeaponMoAModificationPatch : ModulePatch
+    {
+        private const float MIN_START_MOA_AI = 4f;
+        private const float MOA_FULLAUTO_COEF = 3f;
+
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(Player.FirearmController), "method_54", null, null);
+        }
+
+        [PatchPostfix]
+        public static void Patch(Player.FirearmController __instance, Player ____player, ref float __result)
+        {
+            // this method was lost due to a VS crash, so I grabbed from a decompiled build
+            BotOwner botOwner = ____player.AIData?.BotOwner;
+            if (botOwner == null)
+            {
+                return;
+            }
+            __result = 0;
+            return;
+
+            __result = Mathf.Min(__result, MIN_START_MOA_AI);
+            __result *= botOwner.Settings.Current.CurrentScattering;
+            if (__instance.Weapon?.FireMode?.FireMode == EFT.InventoryLogic.Weapon.EFireMode.fullauto)
+            {
+                __result *= MOA_FULLAUTO_COEF;
+            }
+            if (SAINEnableClass.GetSAIN(botOwner, out BotComponent botComponent))
+            {
+                Enemy lastShotEnemy = botComponent.Shoot.LastShotEnemy;
+                if (lastShotEnemy != null)
+                {
+                    __result /= lastShotEnemy.Aim.AimAndScatterMultiplier;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// This method is usually called by NodeUpdate, we want to remove a few function calls from the original method.
+    /// </summary>
+    internal class BotAimSteerPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(BotAimingClass), nameof(BotAimingClass.method_11));
+        }
+
+        [PatchPrefix]
+        public static bool Patch(BotAimingClass __instance, Vector3 dir)
+        {
+            if (!SAINEnableClass.IsBotInCombat(__instance.botOwner_0)) return true;
+            //__instance.botOwner_0.Steering.LookToDirection(dir, float.MaxValue);
+            return false;
+        }
+    }
+    
+    /// <summary>
+    /// In the original method it triggers a bot to set ADS, we control this in sain, and dont want it to override our settings.
+    /// This is just the original method, but without setting ADS.
+    /// </summary>
+    internal class HardAimDisablePatch1 : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(BotAimingClass), nameof(BotAimingClass.LoseTarget));
+        }
+
+        [PatchPrefix]
+        public static bool Patch(BotAimingClass __instance)
+        {
+            if (SAINEnableClass.IsBotInCombat(__instance.botOwner_0))
+            {
+                __instance.Status = AimStatus.NoTarget;
+                return false;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// In the original method it triggers a bot to set ADS, we control this in sain, and dont want it to override our settings.
+    /// This is just the original method, but without setting ADS.
+    /// </summary>
+    internal class HardAimDisablePatch2 : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.PropertySetter(typeof(BotAimingClass), nameof(BotAimingClass.Status));
+        }
+
+        [PatchPrefix]
+        public static bool Patch(BotAimingClass __instance, AimStatus value)
+        {
+            if (__instance.aimStatus_0 == value) return false;
+
+            BotOwner botOwner = __instance.botOwner_0;
+            if (botOwner == null || botOwner.BotState != EBotState.Active) return false;
+            if (!SAINEnableClass.IsBotInCombat(botOwner)) return true;
+            __instance.aimStatus_0 = value;
+            return false;
+        }
+    }
+
+    internal class DisableMalfunctionPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(Player.FirearmController), nameof(Player.FirearmController.GetMalfunctionState));
+        }
+
+        [PatchPostfix]
+        public static void Patch(Player ____player, ref Weapon.EMalfunctionState __result)
+        {
+            if (____player.IsAI && __result != Weapon.EMalfunctionState.None)
+            {
+                //SAIN.Logger.LogError(__result);
+                __result = Weapon.EMalfunctionState.None;
+            }
+        }
+    }
+
     internal class PlayerHitReactionDisablePatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
@@ -43,13 +167,13 @@ namespace SAIN.Patches.Shoot.Aim
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___BotOwner_0, ref Vector3 __result, Vector3 dir)
+        public static bool Patch(BotOwner ___botOwner_0, ref Vector3 __result, Vector3 dir)
         {
             if (!GlobalSettingsClass.Instance.Aiming.HitEffects.HIT_REACTION_TOGGLE)
             {
                 return true;
             }
-            if (SAINEnableClass.GetSAIN(___BotOwner_0, out var bot))
+            if (SAINEnableClass.GetSAIN(___botOwner_0, out var bot))
             {
                 __result = bot.Medical.HitReaction.AimHitEffect.ApplyEffect(dir);
                 return false;
@@ -66,61 +190,14 @@ namespace SAIN.Patches.Shoot.Aim
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___BotOwner_0)
+        public static bool Patch(BotOwner ___botOwner_0)
         {
             if (!GlobalSettingsClass.Instance.Aiming.HitEffects.HIT_REACTION_TOGGLE)
             {
                 return true;
             }
-            if (SAINEnableClass.GetSAIN(___BotOwner_0, out var bot))
+            if (SAINEnableClass.GetSAIN(___botOwner_0, out var bot))
             {
-                return false;
-            }
-            return true;
-        }
-    }
-
-    internal class SetAimStatusPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.PropertySetter(typeof(BotAimingClass), nameof(BotAimingClass.Status));
-        }
-
-        [PatchPrefix]
-        public static bool PatchPrefix(BotAimingClass __instance, AimStatus value)
-        {
-            if (__instance.AimStatus_0 == value || __instance.BotOwner_0.BotState != EBotState.Active)
-            {
-                return false;
-            }
-            if (SAINEnableClass.GetSAIN(__instance.BotOwner_0, out var bot) && bot.HasEnemy)
-            {
-                __instance.AimStatus_0 = value;
-                __instance.HardAim = bot.AimDownSightsController.AimingDownSights;
-                if (value == AimStatus.AimComplete)
-                {
-                    __instance.BotOwner_0.BotPersonalStats.Aim(__instance.EndTargetPoint, __instance.Float_7);
-                }
-                return false;
-            }
-            return true;
-        }
-    }
-
-    internal class LoseTargetPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(BotAimingClass), nameof(BotAimingClass.LoseTarget));
-        }
-
-        [PatchPrefix]
-        public static bool PatchPrefix(BotAimingClass __instance)
-        {
-            if (SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
-            {
-                __instance.AimStatus_0 = AimStatus.NoTarget;
                 return false;
             }
             return true;
@@ -137,89 +214,26 @@ namespace SAIN.Patches.Shoot.Aim
         [PatchPrefix]
         public static bool PatchPrefix(BotAimingClass __instance)
         {
-            if (!SAINEnableClass.GetSAIN(__instance.BotOwner_0, out var bot))
-            {
-                return true;
-            }
-
-            Vector3 realTargetPoint = __instance.BotOwner_0.AimingManager.CurrentAiming.RealTargetPoint;
-
-            if (bot.IsCheater)
-            {
-                __instance.RealTargetPoint = realTargetPoint;
-                return false;
-            }
-
-            Enemy enemy = bot.Shoot.LastShotEnemy ?? bot.Enemy ?? bot.LastEnemy;
-            if (enemy == null)
-            {
-                return true;
-            }
-
-            float aimUpgradeByTime = __instance.Float_13;
-            Vector3 badShootOffset = __instance.Vector3_5;
-            Vector3 recoilOffset = bot.Info.WeaponInfo.Recoil.CurrentRecoilOffset;
+            if (!SAINEnableClass.IsBotInCombat(__instance.botOwner_0)) return true;
 
             // Applies aiming offset, recoil offset, and scatter offsets
-            // Default Setup :: Vector3 finalTarget = __instance.RealTargetPoint + badShootOffset + (AimUpgradeByTime * (AimOffset + ___BotOwner_0.RecoilData.RecoilOffset));
+            // Default Setup :: Vector3 finalTarget = __instance.RealTargetPoint + badShootOffset + (AimUpgradeByTime * (AimOffset + ___botOwner_0.RecoilData.RecoilOffset));
 
-            Vector3 aimOffset;
-            if (__instance.BotOwner_0.Settings.FileSettings.Aiming.DIST_TO_SHOOT_NO_OFFSET > enemy.RealDistance)
-            {
-                aimOffset = Vector3.zero;
-            }
-            else
-            {
-                float spread = aimUpgradeByTime / enemy.Aim.AimAndScatterMultiplier;
-                spread = Mathf.Clamp(spread, 0f, 3f);
-                aimOffset = __instance.Vector3_4 * spread;
-            }
-
-            if (bot.Info.Profile.IsPMC || bot.Info.Profile.WildSpawnType.IsGoons())
-            {
-                badShootOffset = Vector3.zero;
-            }
-
-            Vector3 finalOffset = badShootOffset + aimOffset + recoilOffset;
-            if (!enemy.IsAI &&
-                SAINPlugin.LoadedPreset.GlobalSettings.Look.NotLooking.NotLookingToggle)
-            {
-                finalOffset += NotLookingOffset(enemy.EnemyPerson.IPlayer, __instance.BotOwner_0);
-            }
-
-            Vector3 result = realTargetPoint + finalOffset;
-
-            if (SAINPlugin.LoadedPreset.GlobalSettings.General.Debug.Gizmos.DebugDrawAimGizmos &&
-                enemy.EnemyPerson.IPlayer.IsYourPlayer == true)
-            {
-                Vector3 weaponRoot = __instance.BotOwner_0.WeaponRoot.position;
-                DebugGizmos.Line(weaponRoot, result, Color.red, 0.02f, 0.25f, true);
-                DebugGizmos.Sphere(result, 0.025f, Color.red, 10f);
-
-                DebugGizmos.Line(weaponRoot, realTargetPoint, Color.white, 0.02f, 0.25f, true);
-                DebugGizmos.Sphere(realTargetPoint, 0.025f, Color.white , 10f);
-            }
-            //if (SAINPlugin.DebugSettings.Gizmos.DebugDrawRecoilGizmos &&
-            //    enemy.EnemyPerson.IPlayer.IsYourPlayer == true &&
-            //    ___BotOwner_0.ShootData.Shooting) {
-            //    DebugGizmos.Sphere(recoilOffset + realTargetPoint, 0.035f, Color.red, true, 10f);
-            //    DebugGizmos.Line(recoilOffset + realTargetPoint, realTargetPoint, Color.red, 0.02f, true, 10f, true);
-            //}
+            float aimUpgradeByTime = __instance.float_13;
+            Vector3 aimOffset = __instance.vector3_4;
+            Vector3 realTargetPoint = __instance.RealTargetPoint;
+            Vector3 result = realTargetPoint + (aimOffset * aimUpgradeByTime);
 
             __instance.EndTargetPoint = result;
-            return false;
-        }
 
-        private static Vector3 NotLookingOffset(IPlayer person, BotOwner botOwner)
-        {
-            float ExtraSpread = SAINNotLooking.GetSpreadIncrease(person, botOwner);
-            if (ExtraSpread > 0)
+            if (SAINPlugin.LoadedPreset.GlobalSettings.General.Debug.Gizmos.DebugDrawAimGizmos)
             {
-                Vector3 vectorSpread = UnityEngine.Random.insideUnitSphere * ExtraSpread;
-                vectorSpread.y = 0;
-                return vectorSpread;
+                Vector3 weaponRoot = __instance.botOwner_0.WeaponRoot.position;
+                DebugGizmos.DrawLine(weaponRoot, result, Color.red, 0.02f, 0.25f, true);
+                DebugGizmos.DrawSphere(result, 0.025f, Color.red, 10f);
+                DebugGizmos.DrawLine(result, realTargetPoint, Color.white, 0.02f, 0.25f, true);
             }
-            return Vector3.zero;
+            return false;
         }
     }
 
@@ -233,12 +247,12 @@ namespace SAIN.Patches.Shoot.Aim
         [PatchPrefix]
         public static bool PatchPrefix(BotAimingClass __instance, float dist, float ang, ref float __result)
         {
-            if (!SAINEnableClass.GetSAIN(__instance.BotOwner_0, out var bot))
+            if (!SAINEnableClass.GetSAIN(__instance.botOwner_0, out var bot))
             {
                 return true;
             }
 
-            __result = CalculateAim(bot, dist, ang, __instance.Bool_1, __instance.Bool_0, __instance.Float_10);
+            __result = CalculateAim(bot, dist, ang, __instance.bool_1, __instance.bool_0, __instance.float_10);
             bot.Aim.LastAimTime = __result;
 
             return false;
@@ -370,7 +384,7 @@ namespace SAIN.Patches.Shoot.Aim
 
         private static float CalcAttachmentMod(BotComponent bot, float aimTimeResult, StringBuilder stringBuilder)
         {
-            Enemy enemy = bot?.Enemy;
+            Enemy enemy = bot?.GoalEnemy;
             if (enemy != null)
             {
                 float modifier = enemy.Aim.AimAndScatterMultiplier;
@@ -391,11 +405,10 @@ namespace SAIN.Patches.Shoot.Aim
         [PatchPrefix]
         public static bool Patch(BotSteering __instance)
         {
-            BotOwner botOwner = __instance.BotOwner_0;
-            if (!GameWorldComponent.TryGetPlayerComponent(botOwner, out PlayerComponent playerComponent))
-            {
-                return true;
-            }
+            BotOwner botOwner = __instance.botOwner_0;
+            if (!GameWorldComponent.TryGetPlayerComponent(botOwner, out PlayerComponent playerComponent)) return true;
+            if (playerComponent.BotComponent?.SAINLayersActive == true) return false;
+            //return true;
 
             Vector3 newTargetLookDirection;
             if (botOwner.Mover.Sprinting && botOwner.Mover.HasPathAndNoComplete)
@@ -418,22 +431,22 @@ namespace SAIN.Patches.Shoot.Aim
                     case EBotSteering.ToMovingDirection:
                         if (!__instance.CanSteerToMovingDirection())
                         {
-                            newTargetLookDirection = __instance.CustomDirection;
+                            newTargetLookDirection = __instance._customDirection;
                             break;
                         }
                         newTargetLookDirection = CalcLookPoint(botOwner, botOwner.Mover.RealDestPoint);
                         break;
 
                     case EBotSteering.ToCustomPoint:
-                        newTargetLookDirection = __instance.CustomPoint - botOwner.WeaponRoot.position;
+                        newTargetLookDirection = __instance._customPoint - botOwner.WeaponRoot.position;
                         break;
 
                     case EBotSteering.Direction:
-                        newTargetLookDirection = __instance.CustomDirection;
+                        newTargetLookDirection = __instance._customDirection;
                         break;
 
                     default:
-                        newTargetLookDirection = __instance.CustomDirection;
+                        newTargetLookDirection = __instance._customDirection;
                         break;
                 }
             }
@@ -441,11 +454,9 @@ namespace SAIN.Patches.Shoot.Aim
             {
                 newTargetLookDirection.y = 0;
             }
-            playerComponent.SmoothController.SetTargetLookDirection(newTargetLookDirection);
-            __instance.LookDirection_1 = playerComponent.SmoothController.CurrentControlLookDirection;
-            __instance.Speed = float.MaxValue;
-            __instance.SetXAngle(float.MaxValue);
-            __instance.SetYByDir(__instance.LookDirection_1);
+            newTargetLookDirection.Normalize();
+            playerComponent.CharacterController.SetTargetLookDirection(newTargetLookDirection, botOwner, playerComponent.BotComponent);
+            __instance._lookDirection = playerComponent.CharacterController.CurrentControlLookDirection;
             return false;
         }
 

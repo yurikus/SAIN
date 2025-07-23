@@ -3,9 +3,10 @@
     public enum EBotMoveStatus
     {
         None,
-        Canceling,
+        ReadyToMove,
+        Moving,
         Paused,
-        Walking,
-        Running,
+        DoorInteraction,
+        Complete,
     }
 }

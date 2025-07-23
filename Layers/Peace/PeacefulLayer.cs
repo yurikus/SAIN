@@ -21,9 +21,8 @@ namespace SAIN.Layers.Peace
 
         public override bool IsActive()
         {
-            base.IsActive();
-            bool active = Bot != null && allowedToExtract() && hasExtractReason() && hasExtractLocation();
-            setLayer(active);
+            bool active = GetBotComponent() && allowedToExtract() && hasExtractReason() && hasExtractLocation();
+            CheckActiveChanged(active);
             return active;
         }
 
@@ -83,7 +82,7 @@ namespace SAIN.Layers.Peace
                     Logged = true;
                     Logger.LogInfo($"[{BotOwner.name}] Is Moving to Extract with [{percentageLeft}] of the raid remaining.");
                 }
-                if (Bot.Enemy == null || BotController.BotExtractManager.TimeRemaining < 120)
+                if (Bot.GoalEnemy == null || BotController.BotExtractManager.TimeRemaining < 120)
                 {
                     Bot.Memory.Extract.ExtractReason = EExtractReason.Time;
                     return true;
@@ -106,7 +105,7 @@ namespace SAIN.Layers.Peace
                     Logged = true;
                     Logger.LogInfo($"[{BotOwner.name}] Is Moving to Extract because of heavy injury and lack of healing items.");
                 }
-                if (Bot.Enemy == null || Bot.Enemy.TimeSinceSeen > 30f)
+                if (Bot.GoalEnemy == null || Bot.GoalEnemy.TimeSinceSeen > 30f)
                 {
                     if (_nextSayImLeavingTime < Time.time)
                     {
@@ -161,7 +160,7 @@ namespace SAIN.Layers.Peace
 
         private bool HasActiveThreat()
         {
-            if (Bot.Enemy == null || Bot.Enemy.TimeSinceSeen > 30f)
+            if (Bot.GoalEnemy == null || Bot.GoalEnemy.TimeSinceSeen > 30f)
             {
                 return false;
             }
@@ -187,6 +186,10 @@ namespace SAIN.Layers.Peace
 
         public override bool IsCurrentActionEnding()
         {
+            if (base.IsCurrentActionEnding())
+            {
+                return true;
+            }
             return false;
         }
     }

@@ -1,15 +1,14 @@
 ﻿using EFT;
 using SAIN.Components;
+using SAIN.Components.PlayerComponentSpace;
 using SAIN.Helpers;
 using SAIN.Models.Structs;
 using SAIN.SAINComponent.Classes.EnemyClasses;
-using SAIN.SAINComponent.SubComponents.CoverFinder;
 using System;
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
 
-namespace SAIN.Classes.Coverfinder
+namespace SAIN.SAINComponent.SubComponents.CoverFinder
 {
     public class CoverPointClass
     {
@@ -24,7 +23,7 @@ namespace SAIN.Classes.Coverfinder
             _count++;
 
             _position = coverPosition;
-            Vector3 dir = colliderPos - coverPosition;
+            Vector3 dir = ColliderPosition - coverPosition;
             dir.y = 0;
             ProtectionDirection = dir.normalized;
             TimeLastUpdated = Time.time;
@@ -37,8 +36,6 @@ namespace SAIN.Classes.Coverfinder
         public int Id { get; }
         public float Height { get; }
         public float Value { get; }
-
-        public Dictionary<BotComponent, CoverPointBotDataClass> BotData { get; } = [];
 
         public bool IsInUse { get; set; }
         public Vector3 ProtectionDirection { get; private set; }
@@ -70,16 +67,6 @@ namespace SAIN.Classes.Coverfinder
         private Vector3 _position;
 
         private static int _count = 0;
-
-        public CoverPointBotDataClass GetBotData(BotComponent bot) => BotData.ContainsKey(bot) ? BotData[bot] : null;
-
-        public CoverPointBotDataClass CreateBotData(BotComponent bot, PathData pathData)
-        {
-            if (BotData.ContainsKey(bot)) BotData.Remove(bot);
-            CoverPointBotDataClass result = new(bot, this, pathData);
-            BotData.Add(bot, result);
-            return result;
-        }
     }
 
     public class CoverPointBotDataClass
@@ -115,17 +102,6 @@ namespace SAIN.Classes.Coverfinder
         public void SetInUse(bool inInUse)
         {
             CoverPoint.IsInUse = inInUse;
-        }
-
-        public float PathLength {
-            get
-            {
-                return PathData.PathLength;
-            }
-            set
-            {
-                PathData.PathLength = value;
-            }
         }
 
         public bool Spotted {
@@ -169,7 +145,7 @@ namespace SAIN.Classes.Coverfinder
         public CoverStatus PathDistanceStatus {
             get
             {
-                float pathLength = PathLength;
+                float pathLength = PathData.PathLength;
                 if (_pathLengthStatus == CoverStatus.InCover && pathLength <= DIST_COVER_INCOVER_STAY)
                 {
                     return _pathLengthStatus;
@@ -185,8 +161,6 @@ namespace SAIN.Classes.Coverfinder
         public float CoverHeight => CoverPoint.Height;
         public Collider Collider => CoverPoint.Collider;
         public float LastHitInCoverTime { get; private set; }
-        public int RoundedPathLength => PathData.RoundedPathLength;
-        public bool BotInThisCover => StraightDistanceStatus == CoverStatus.InCover || PathDistanceStatus == CoverStatus.InCover;
 
         public void GetHit(DamageInfoStruct DamageInfoStruct, EBodyPart partHit, Enemy currentEnemy)
         {
@@ -219,8 +193,8 @@ namespace SAIN.Classes.Coverfinder
                     hits.Legs += hitCount;
 
                 // Did the player who shot me shoot me from a direction that this cover doesn't protect from?
-                if (Vector3.Dot(thirdParty.EnemyDirectionNormal, CoverPoint.ProtectionDirection) < 0.25f)
-                    hits.ThirdParty += hitCount;
+                //if (Vector3.Dot(thirdParty.EnemyDirectionNormal, CoverData.ProtectionDirection) < 0.25f)
+                //    hits.ThirdParty += hitCount;
 
                 return;
             }
@@ -329,8 +303,8 @@ namespace SAIN.Classes.Coverfinder
         private const float CHECKDIST_MIN_DIST = 10;
         private const float CHECKDIST_MAX_DELAY = 1f;
         private const float CHECKDIST_MIN_DELAY = 0.1f;
-        private const float DIST_COVER_INCOVER = 1f;
-        private const float DIST_COVER_INCOVER_STAY = 1.25f;
+        private const float DIST_COVER_INCOVER = 1.25f;
+        private const float DIST_COVER_INCOVER_STAY = 1.5f;
         private const float DIST_COVER_CLOSE = 10f;
         private const float DIST_COVER_MID = 20f;
 
@@ -354,28 +328,18 @@ namespace SAIN.Classes.Coverfinder
             }
         }
 
-        public float Distance {
-            get
-            {
-                if (_nextGetDistTime < Time.time)
-                {
-                    float dist = (Position - Bot.Position).magnitude;
-                    CoverData.BotDistance = dist;
-                    _nextGetDistTime = Time.time + calcMagnitudeDelay(dist);
-                }
-                return CoverData.BotDistance;
-            }
+        public DirectionData DirectionData => CoverData.DirectionData;
+
+        public float DistanceToBot { get; set; }
+
+        public float GetDistance(Vector3 from)
+        {
+            return (Position - from).magnitude;
         }
 
-        public float PathLength {
-            get
-            {
-                return PathData.PathLength;
-            }
-            set
-            {
-                PathData.PathLength = value;
-            }
+        public float GetDistanceSqr(Vector3 from)
+        {
+            return (Position - from).sqrMagnitude;
         }
 
         public bool Spotted {
@@ -404,24 +368,42 @@ namespace SAIN.Classes.Coverfinder
         public CoverStatus StraightDistanceStatus {
             get
             {
-                float distance = Distance;
-                if (CoverData.StraightLengthStatus == CoverStatus.InCover &&
-                    distance <= DIST_COVER_INCOVER_STAY)
-                {
-                    return CoverStatus.InCover;
-                }
-                CoverData.StraightLengthStatus = checkStatus(distance);
-                return CoverData.StraightLengthStatus;
+                float distance = UpdateDist(Bot.Transform.NavData.Position);
+                return GetStraightDistanceStatus(distance);
             }
+        }
+
+        public CoverStatus GetStraightDistanceStatus(float distance)
+        {
+            _nextGetDistTime = Time.time + 0.25f;
+            DistanceToBot = distance;
+            if (CoverData.StraightLengthStatus == CoverStatus.InCover && distance <= DIST_COVER_INCOVER_STAY)
+            {
+                CoverData.StraightLengthStatus = CoverStatus.InCover;
+                return CoverStatus.InCover;
+            }
+            CoverData.StraightLengthStatus = checkStatus(distance);
+            return CoverData.StraightLengthStatus;
+        }
+
+        private float UpdateDist(Vector3 from)
+        {
+            if (_nextGetDistTime < Time.time)
+            {
+                _nextGetDistTime = Time.time + 0.25f;
+                DistanceToBot = GetDistance(from);
+            }
+            return DistanceToBot;
         }
 
         public CoverStatus PathDistanceStatus {
             get
             {
-                float pathLength = PathLength;
+                float pathLength = PathData.PathLength;
                 if (CoverData.PathLengthStatus == CoverStatus.InCover &&
                     pathLength <= DIST_COVER_INCOVER_STAY)
                 {
+                    CoverData.PathLengthStatus = CoverStatus.InCover;
                     return CoverStatus.InCover;
                 }
                 CoverData.PathLengthStatus = checkStatus(pathLength);
@@ -431,8 +413,7 @@ namespace SAIN.Classes.Coverfinder
 
         public NavMeshPath PathToPoint => PathData.Path;
         public float CoverHeight => HardData.Height;
-        public Collider Collider => HardColliderData.Collider;
-        public SAINHardColliderData HardColliderData { get; }
+        public Collider Collider { get; }
         public float LastHitInCoverTime { get; private set; }
         public bool IsCurrent => Bot.Cover.CoverInUse == this;
 
@@ -506,12 +487,12 @@ namespace SAIN.Classes.Coverfinder
             _hitsInCover.Reset();
         }
 
-        public CoverPoint(BotComponent bot, SAINHardColliderData colliderData, PathData pathData, Vector3 coverPosition)
+        public CoverPoint(BotComponent bot, Collider collider, PathData pathData, Vector3 coverPosition)
         {
             Bot = bot;
-            HardColliderData = colliderData;
+            Collider = collider;
             PathData = pathData;
-            Vector3 size = colliderData.Collider.bounds.size;
+            Vector3 size = collider.bounds.size;
             HardData = new SAINHardCoverData {
                 Id = _count,
                 Height = size.y,
@@ -530,7 +511,7 @@ namespace SAIN.Classes.Coverfinder
         private void updateDirAndPos(Vector3 coverPosition)
         {
             CoverData.Position = coverPosition;
-            Vector3 dir = HardColliderData.Position - coverPosition;
+            Vector3 dir = Collider.transform.position - coverPosition;
             dir.y = 0;
             CoverData.ProtectionDirection = dir.normalized;
             CoverData.TimeLastUpdated = Time.time;

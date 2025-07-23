@@ -33,6 +33,10 @@ namespace SAIN.SAINComponent.Classes.Info
 
         private const float GEAR_UPDATE_FREQ = 2f;
 
+        /// <summary>
+        /// Having this in a coroutine makes it easier to profile performance. Thats the only reason its like that.
+        /// </summary>
+        /// <returns></returns>
         public IEnumerator GearUpdateLoop()
         {
             WaitForSeconds wait = new(GEAR_UPDATE_FREQ);

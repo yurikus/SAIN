@@ -8,11 +8,11 @@ using UnityEngine;
 
 namespace SAIN.SAINComponent.Classes
 {
-    public class ShootDeciderClass : BotComponentClassBase
+    public class SAINShootData : BotComponentClassBase
     {
         public Enemy LastShotEnemy { get; private set; }
 
-        public ShootDeciderClass(BotComponent bot) : base(bot)
+        public SAINShootData(BotComponent bot) : base(bot)
         {
             TickRequirement = ESAINTickState.OnlyBotInCombat;
         }
@@ -58,7 +58,7 @@ namespace SAIN.SAINComponent.Classes
 
         private void CheckClearEnemy(string profileId, Enemy enemy)
         {
-            if (LastShotEnemy != null && LastShotEnemy.EnemyProfileId == profileId)
+            if (LastShotEnemy == enemy)
             {
                 LastShotEnemy = null;
                 if (_shooting)
@@ -73,7 +73,7 @@ namespace SAIN.SAINComponent.Classes
             _shooting = false;
             BotOwner.ShootData?.EndShoot();
         }
-        
+
         public Enemy GetEnemyToShoot(Enemy priorityEnemy = null)
         {
             if (priorityEnemy == null)
@@ -87,7 +87,7 @@ namespace SAIN.SAINComponent.Classes
                 UpdateADS(priorityEnemy);
                 return priorityEnemy;
             }
-            Enemy targetEnemy = CheckEnemiesForShootableTargets(priorityEnemy.Bot.EnemyController.EnemyLists.GetEnemyList(Models.Enums.EEnemyListType.Visible));
+            Enemy targetEnemy = CheckEnemiesForShootableTargets(Bot.EnemyController.VisibleEnemies);
             if (targetEnemy != null)
             {
                 UpdateADS(targetEnemy);
@@ -100,16 +100,22 @@ namespace SAIN.SAINComponent.Classes
 
         public bool ShootAnyVisibleEnemies(Enemy priorityEnemy = null)
         {
+            if (Bot.Decision.CurrentSelfDecision == ESelfActionType.Reload)
+            {
+                return false;
+            }
+            if (Bot.Mover.Running && 
+                (Bot.Mover.ActivePath.CurrentSprintStatus == Mover.EBotSprintStatus.Running || 
+                Bot.Mover.ActivePath.CurrentSprintStatus == Mover.EBotSprintStatus.Turning))
+            {
+                return false;
+            }
             return GetEnemyToShoot(priorityEnemy) != null;
         }
 
         private void UpdateADS(Enemy enemy)
         {
-            if (_changeAimTimer < Time.time)
-            {
-                _changeAimTimer = Time.time + 0.25f;
-                Bot.AimDownSightsController.UpdateADSstatus(enemy);
-            }
+            Bot.AimDownSightsController.UpdateADSstatus(enemy);
         }
 
         public Enemy CheckEnemiesForShootableTargets(EnemyList VisibleEnemies)
@@ -144,7 +150,7 @@ namespace SAIN.SAINComponent.Classes
             if (!bot.Aim.CanAim)
                 return false;
 
-            Vector3? target = GetShootTargetPosition(Enemy, bot);
+            Vector3? target = GetAimTarget(Enemy, bot);
             if (target != null &&
                 Enemy != null)
             {
@@ -161,11 +167,16 @@ namespace SAIN.SAINComponent.Classes
 
         private void ShootWhenAimComplete(Enemy Enemy, BotComponent bot, bool AimComplete)
         {
-            if (AimComplete && bot.BotOwner.ShootData.Shoot())
+            if (AimComplete)
             {
-                LastShotEnemy = Enemy;
-                Enemy.EnemyInfo?.SetLastShootTime();
-                _shooting = true;
+                var shootData = bot.BotOwner.ShootData;
+                if (!shootData.Shooting)
+                {
+                    LastShotEnemy = Enemy;
+                    _shooting = true;
+                    bot.BotOwner.ShootData.Shoot();
+                    Enemy.EnemyInfo?.SetLastShootTime();
+                }
             }
         }
 
@@ -262,11 +273,6 @@ namespace SAIN.SAINComponent.Classes
 
         private static bool IsWeaponDurableEnough(WeaponInfo info, float min = 0.5f) => info != null && info.Durability > min && info.Weapon.ChamberAmmoCount > 0;
 
-        private static Vector3? GetShootTargetPosition(Enemy enemy, BotComponent bot)
-        {
-            return GetAimTarget(enemy, bot) ?? GetAimTarget(bot.LastEnemy, bot);
-        }
-
         private static Vector3? GetAimTarget(Enemy enemy, BotComponent bot)
         {
             if (enemy != null &&
@@ -344,6 +350,5 @@ namespace SAIN.SAINComponent.Classes
         private EquipmentSlot optimalSlot;
         private float _nextCheckOptimalTime;
         private float _nextChangeWeaponTime;
-        private float _changeAimTimer;
     }
 }

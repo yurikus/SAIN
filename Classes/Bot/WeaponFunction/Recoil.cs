@@ -9,32 +9,19 @@ using UnityEngine;
 
 namespace SAIN.SAINComponent.Classes.WeaponFunction
 {
-    public class Recoil : BotBase
+    public class Recoil(BotComponent sain) : BotBase(sain)
     {
-        public Vector3 CurrentRecoilOffset { get; private set; } = Vector3.zero;
-
         public float ArmInjuryModifier => calcModFromInjury(Bot.Medical.HitReaction.LeftArmInjury) * calcModFromInjury(Bot.Medical.HitReaction.RightArmInjury);
         private static bool _debugRecoilLogs => SAINPlugin.DebugSettings.Logs.DebugRecoilCalculations;
-        private static float _recoilDecayCoef => SAINPlugin.LoadedPreset.GlobalSettings.Shoot.RECOIL_DECAY_COEF;
-        private float _barrelRecoveryTime;
+        private static float _recoilDecayCoef => SAINPlugin.LoadedPreset.GlobalSettings.Shoot.BOT_RECOIL_DECAY_COEF;
         private bool _recoilFinished;
         private bool _armsInjured => Bot.Medical.HitReaction.ArmsInjured;
-        private float RecoilMultiplier => Mathf.Round(Bot.Info.FileSettings.Shoot.RecoilMultiplier * GlobalSettings.Shoot.RecoilMultiplier * 100f) / 100f;
-
-        public Recoil(BotComponent sain) : base(sain)
-        {
-        }
+        private float RecoilMultiplier => Mathf.Round(Bot.Info.FileSettings.Shoot.RecoilMultiplier * GlobalSettings.Shoot.BOT_RECOIL_COEF * 100f) / 100f;
 
         public override void Init()
         {
             PlayerComponent.OnShoot += WeaponShot;
             base.Init();
-        }
-
-        public override void ManualUpdate()
-        {
-            calcDecay();
-            base.ManualUpdate();
         }
 
         public override void Dispose()
@@ -43,35 +30,38 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             base.Dispose();
         }
 
-        private void calcDecay()
+        public void CalcRecoilDecay()
         {
-            if (_recoilFinished)
+            if (!_recoilFinished)
             {
-                return;
+                float decayTime = Time.fixedDeltaTime * _recoilDecayCoef;
+                _currentRecoilHorizAngle = Mathf.LerpAngle(0, _currentRecoilHorizAngle, 1f - decayTime);
+                _currentRecoilVertAngle = Mathf.LerpAngle(0, _currentRecoilVertAngle, 1f - decayTime);
+                if (_currentRecoilHorizAngle <= 0.001f && _currentRecoilVertAngle < 0.001f)
+                {
+                    _recoilFinished = true;
+                    _currentRecoilHorizAngle = 0f;
+                    _currentRecoilVertAngle = 0f;
+                }
             }
-
-            float decayTime = GameWorldComponent.WorldTickDeltaTime * _recoilDecayCoef;
-            _barrelRecoveryTime += decayTime;
-
-            if (_barrelRecoveryTime >= 1)
-            {
-                _barrelRecoveryTime = 0;
-                _recoilFinished = true;
-                CurrentRecoilOffset = Vector3.zero;
-                return;
-            }
-
-            CurrentRecoilOffset = Vector3.Lerp(CurrentRecoilOffset, Vector3.zero, _barrelRecoveryTime);
         }
 
         public void WeaponShot(WeaponInfo WeaponInfo, Vector3 force)
         {
             if (Bot.IsCheater)
             {
-                Logger.LogDebug("cheato");
+                //Logger.LogDebug("cheato");
                 return;
             }
             calculateRecoil(WeaponInfo.Weapon);
+        }
+
+        private float _currentRecoilHorizAngle;
+        private float _currentRecoilVertAngle;
+
+        public Vector3 ApplyRecoil(Vector3 lookdirection)
+        {
+            return Vector.Rotate(lookdirection, _currentRecoilHorizAngle, _currentRecoilVertAngle, 0f);
         }
 
         private void calculateRecoil(Weapon weapon)
@@ -83,33 +73,21 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             }
             
             _recoilFinished = false;
-            float addRecoil = SAINPlugin.LoadedPreset.GlobalSettings.Shoot.AddRecoil;
+            float addRecoil = SAINPlugin.LoadedPreset.GlobalSettings.Shoot.BOT_RECOIL_ADD;
             float recoilMod = calcRecoilMod();
             float recoilTotal = weapon.RecoilTotal;
             float recoilNum = calcRecoilNum(recoilTotal) + addRecoil;
             float calcdRecoil = recoilNum * recoilMod;
 
-            float randomvertRecoil = Random.Range(calcdRecoil / 2f, calcdRecoil) * randomSign();
-            float randomHorizRecoil = Random.Range(calcdRecoil / 2f, calcdRecoil) * randomSign();
-
-            Vector3 dir = Bot.Transform.WeaponPointDirection;
-            Vector3 result = Vector.Rotate(dir, randomHorizRecoil, randomvertRecoil, 0f);
-            result -= dir;
-            CurrentRecoilOffset += result;
-
-            if (SAINPlugin.DebugSettings.Gizmos.DebugDrawRecoilGizmos)
-            {
-                DebugGizmos.Ray(Bot.Transform.WeaponFirePort, dir * BotOwner.AimingManager.CurrentAiming.LastDist2Target, Color.red, BotOwner.AimingManager.CurrentAiming.LastDist2Target, 0.02f, true, 10f);
-            }
+            _currentRecoilVertAngle = Random.Range(calcdRecoil / 3f, calcdRecoil) * randomSign();
+            _currentRecoilHorizAngle = Random.Range(calcdRecoil / 3f, calcdRecoil) * randomSign();
 
             if (_debugRecoilLogs)
-                Logger.LogDebug($"Recoil! New Recoil: [{result.magnitude}] " +
-                $"Current Total Recoil Magnitude: [{CurrentRecoilOffset.magnitude}] " +
+                Logger.LogDebug($"Recoil! New Recoil: [{_currentRecoilVertAngle}:{_currentRecoilHorizAngle}] " +
                 $"recoilNum: [{recoilNum}] calcdRecoil: [{calcdRecoil}] : " +
-                $"Randomized Vert [{randomvertRecoil}] : Randomized Horiz [{randomHorizRecoil}] " +
                 $"Modifiers [ Add: [{addRecoil}] Multi: [{recoilMod}] Weapon RecoilTotal [{recoilTotal}]] Shoot Modifier: [{Bot.Info.WeaponInfo.FinalModifier}]");
         }
-
+         
         private float randomSign()
         {
             return EFTMath.RandomBool() ? -1 : 1;
@@ -150,7 +128,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             {
                 recoilMod *= 0.9f;
             }
-            if (Bot.Transform.VelocityMagnitudeNormal < 0.1f)
+            if (Bot.Transform.VelocityData.VelocityMagnitudeNormal < 0.1f)
             {
                 recoilMod *= 0.85f;
             }
@@ -164,10 +142,10 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 
         private float calcRecoilNum(float recoilVal)
         {
-            float result = recoilVal / _shootSettings.RECOIL_BASELINE;
+            float result = recoilVal / _shootSettings.BOT_RECOIL_BASELINE;
             if (ModDetection.RealismLoaded)
             {
-                result = recoilVal / _shootSettings.RECOIL_BASELINE_REALISM;
+                result = recoilVal / _shootSettings.BOT_RECOIL_BASELINE_REALISM;
             }
             result *= shootModClamped();
             result *= UnityEngine.Random.Range(0.8f, 1.2f);
@@ -180,6 +158,6 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
         }
 
         private float _shootModifier => Bot.Info.WeaponInfo.FinalModifier;
-        private ShootSettings _shootSettings => GlobalSettingsClass.Instance.Shoot;
+        private static ShootSettings _shootSettings => GlobalSettingsClass.Instance.Shoot;
     }
 }

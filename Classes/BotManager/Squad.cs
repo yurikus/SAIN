@@ -17,7 +17,7 @@ namespace SAIN.BotController.Classes
 {
     public class Squad
     {
-        public event Action<ECombatDecision, ESquadDecision, ESelfDecision, BotComponent> OnMemberDecisionMade;
+        public event Action<ECombatDecision, ESquadDecision, ESelfActionType, string, BotComponent> OnMemberDecisionMade;
 
         public event Action<EnemyPlace, Enemy, SAINSoundType> OnMemberHeardEnemy;
 
@@ -44,14 +44,6 @@ namespace SAIN.BotController.Classes
         public List<PlaceForCheck> GroupPlacesForCheck => BotsGroup?.PlacesForCheck;
         public Dictionary<ESquadRole, BotComponent> Roles { get; } = new Dictionary<ESquadRole, BotComponent>();
         public Dictionary<string, PlaceForCheck> PlayerPlaceChecks { get; } = new Dictionary<string, PlaceForCheck>();
-
-        public bool MemberIsFallingBack
-        {
-            get
-            {
-                return MemberHasDecision(ECombatDecision.Retreat, ECombatDecision.RunAway, ECombatDecision.RunToCover);
-            }
-        }
 
         public bool MemberIsRegrouping
         {
@@ -95,6 +87,11 @@ namespace SAIN.BotController.Classes
             {
                 return;
             }
+            if (place == null)
+            {
+                Logger.LogError($"Tried to report enemy position for Squad [{Id}] but Place is null!");
+                return;
+            }
 
             float squadCoordination = 3f;
             if (SquadPersonalitySettings != null)
@@ -136,7 +133,7 @@ namespace SAIN.BotController.Classes
         {
             foreach (var member in Members)
             {
-                Enemy enemy = member.Value?.Enemy;
+                Enemy enemy = member.Value?.GoalEnemy;
                 if (enemy?.EnemyPlayer != null
                     && enemy.EnemyPlayer.ProfileId == profileId
                     && enemy.Status.EnemyIsSuppressed)
@@ -182,10 +179,7 @@ namespace SAIN.BotController.Classes
 
         private void AddPlaceForCheck(Vector3 position, SAINSoundType soundType, BotComponent bot, Enemy enemy, bool heard, bool isDanger)
         {
-            if (BotsGroup == null)
-            {
-                BotsGroup = bot.BotOwner.BotsGroup;
-            }
+            BotsGroup ??= bot.BotOwner.BotsGroup;
 
             position.y = enemy.EnemyPosition.y;
 
@@ -284,10 +278,10 @@ namespace SAIN.BotController.Classes
         {
             try
             {
-                if (!botOwner.Memory.GoalTarget.HavePlaceTarget() && botOwner.Memory.GoalEnemy == null)
-                {
-                    botOwner.BotsGroup.CalcGoalForBot(botOwner);
-                }
+                //if (!botOwner.Memory.GoalTarget.HavePlaceTarget() && botOwner.Memory.GoalEnemy == null)
+                //{
+                //    botOwner.BotsGroup.CalcGoalForBot(botOwner);
+                //}
             }
             catch (Exception e)
             {
@@ -380,7 +374,7 @@ namespace SAIN.BotController.Classes
             return false;
         }
 
-        public bool MemberHasDecision(params ESelfDecision[] decisionsToCheck)
+        public bool MemberHasDecision(params ESelfActionType[] decisionsToCheck)
         {
             foreach (var member in MemberInfos.Values)
             {
@@ -635,7 +629,7 @@ namespace SAIN.BotController.Classes
             if (bot?.Player != null && bot.BotOwner != null)
             {
                 // Make sure this profile ID doesn't already exist for whatever reason
-                if (!Members.ContainsKey(bot.Person.ProfileId))
+                if (!Members.ContainsKey(bot.ProfileId))
                 {
                     // If this is the first member, add their side to the start of their ID for easier identifcation during debug
                     if (Members.Count == 0)
@@ -671,9 +665,9 @@ namespace SAIN.BotController.Classes
             }
         }
 
-        private void memberMadeDecision(ECombatDecision solo, ESquadDecision squad, ESelfDecision self, BotComponent member)
+        private void memberMadeDecision(ECombatDecision solo, ESquadDecision squad, ESelfActionType self, Enemy enemy, BotComponent member)
         {
-            OnMemberDecisionMade?.Invoke(solo, squad, self, member);
+            OnMemberDecisionMade?.Invoke(solo, squad, self, enemy?.EnemyProfileId, member);
         }
 
         public void RemoveMember(BotComponent sain)

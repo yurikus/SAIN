@@ -4,7 +4,6 @@ using EFT;
 using EFT.Interactive;
 using SAIN.Components;
 using SAIN.Components.BotController;
-using SAIN.SAINComponent.Classes.EnemyClasses;
 using SAIN.SAINComponent.Classes.Memory;
 using Systems.Effects;
 using UnityEngine;
@@ -12,43 +11,59 @@ using UnityEngine.AI;
 
 namespace SAIN.Layers
 {
-    internal class ExtractAction : CombatAction, ISAINAction
+    internal class ExtractAction(BotOwner bot) : BotAction(bot, "Extract"), IBotAction
     {
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
-        }
-
         public static float MinDistanceToStartExtract { get; } = 6f;
-
-        public ExtractAction(BotOwner bot) : base(bot, "Extract")
-        {
-        }
 
         private Vector3? Exfil => Bot.Memory.Extract.ExfilPosition;
 
         public override void Start()
         {
-            Toggle(true);
+            base.Start();
             Bot.Memory.Extract.ExtractStatus = EExtractStatus.Extracting;
         }
 
         public override void Stop()
         {
-            Toggle(false);
+            base.Stop();
             Bot.Memory.Extract.ExtractStatus = EExtractStatus.None;
             BotOwner.Mover.MovementResume();
         }
 
         public override void Update(CustomLayer.ActionData data)
         {
-            this.StartProfilingSample("Update");
-
             bool fightingEnemy = IsFightingEnemy();
-            updateShallSprint(fightingEnemy);
+            // Environment id of 0 means a bot is outside.
+            if (Bot.Player.AIData.EnvironmentId != 0)
+            {
+                shallSprint = false;
+            }
+            else if (fightingEnemy)
+            {
+                shallSprint = false;
+            }
+            else 
+            {
+                shallSprint = true;
+            }
+
+            if (!BotOwner.GetPlayer.MovementContext.CanSprint)
+            {
+                shallSprint = false;
+            }
+
+            if (!Exfil.HasValue)
+            {
+                return;
+            }
 
             Vector3 point = Exfil.Value;
-            float distance = (Exfil.Value - BotOwner.Position).sqrMagnitude;
+            float distance = (point - BotOwner.Position).sqrMagnitude;
+
+            if (distance < 8f)
+            {
+                shallSprint = false;
+            }
 
             if (ExtractStarted)
             {
@@ -76,10 +91,6 @@ namespace SAIN.Layers
                 Bot.Mover.SetTargetPose(1f);
                 Bot.Mover.SetTargetMoveSpeed(1f);
             }
-
-            updateSteering();
-
-            this.EndProfilingSample();
         }
 
         private void SetStatus(EExtractStatus status)
@@ -91,69 +102,12 @@ namespace SAIN.Layers
 
         private bool IsFightingEnemy()
         {
-            return Bot.Enemy != null
-                && Bot.Enemy.Seen
-                && (Bot.Enemy.Path.PathLength < 50f || Bot.Enemy.InLineOfSight);
+            return Bot.GoalEnemy != null
+                && Bot.GoalEnemy.Seen
+                && (Bot.GoalEnemy.Path.PathLength < 50f || Bot.GoalEnemy.InLineOfSight);
         }
 
         private bool shallSprint;
-
-        private void updateShallSprint(bool fightingEnemy)
-        {
-            float stamina = Bot.Player.Physical.Stamina.NormalValue;
-            
-            // Environment id of 0 means a bot is outside.
-            if (Bot.Player.AIData.EnvironmentId != 0)
-            {
-                shallSprint = false;
-            }
-            else if (fightingEnemy)
-            {
-                shallSprint = false;
-            }
-            else if (stamina > 0.75f)
-            {
-                shallSprint = true;
-            }
-            else if (stamina < 0.2f)
-            {
-                shallSprint = false;
-            }
-
-            if (!BotOwner.GetPlayer.MovementContext.CanSprint)
-            {
-                shallSprint = false;
-            }
-
-            if (!Exfil.HasValue)
-            {
-                return;
-            }
-
-            float distance = (Exfil.Value - BotOwner.Position).sqrMagnitude;
-
-            if (distance < 8f)
-            {
-                shallSprint = false;
-            }
-        }
-
-        private void updateSteering()
-        {
-            Enemy Enemy = Bot.Enemy;
-
-            if (Shoot.ShootAnyVisibleEnemies(Enemy) || Bot.Suppression.TrySuppressAnyEnemy(Enemy, Bot.EnemyController.EnemyLists.KnownEnemies))
-            {
-                return;
-            }
-
-            if (Bot.Steering.SteerByPriority(Enemy))
-            {
-                return;
-            }
-
-            Bot.Steering.LookToMovingDirection();
-        }
 
         private void MoveToExtract(float distance, Vector3 point)
         {
@@ -162,12 +116,10 @@ namespace SAIN.Layers
                 return;
             }
 
-            if (ExtractStarted)
+            if (shallSprint && Bot.Mover.Moving)
             {
-                return;
+                Bot.Mover.ActivePath.RequestStartSprint(SAINComponent.Classes.Mover.ESprintUrgency.High, "extract");
             }
-
-            ReCalcPath(point);
 
             if (distance > MinDistanceToStartExtract * 2)
             {
@@ -177,53 +129,37 @@ namespace SAIN.Layers
             {
                 ExtractStarted = true;
             }
-        }
 
-        private void ReCalcPath(Vector3 point)
-        {
-            if (ReCalcPathTimer > Time.time)
+            if (ExtractStarted)
             {
                 return;
             }
 
-            ExtractTimer = -1f;
-            ReCalcPathTimer = Time.time + 4f;
-
-            Bot.Memory.Extract.ExtractStatus = EExtractStatus.MovingTo;
-
-            if (shallSprint)
+            if (ReCalcPathTimer < Time.time)
             {
-                Bot.Mover.RunToPoint(point, SAINComponent.Classes.Mover.ESprintUrgency.Low, true, true, false);
-            }
-            else
-            {
-                Bot.Mover.GoToPoint(point, out bool calculating, -1, false, true, false);
-            }
+                ExtractTimer = -1f;
+                ReCalcPathTimer = Time.time + 4f;
 
-            Vector3 lastCornerPoint = Bot.Mover.PathFollower.MoveData.LastCorner.Position;
-            if (lastCornerPoint == null)
-            {
-                Logger.LogError($"{BotOwner.name} has no last corner point in path. Cannot recalculate extract path.");
-                return;
-            }
-
-            NavMeshPathStatus pathStatus = Bot.Mover.CurrentPathStatus;
-            float distanceToEndOfPath = Vector3.Distance(BotOwner.Position, lastCornerPoint);
-            bool reachedEndOfIncompletePath = (pathStatus == NavMeshPathStatus.PathPartial) && (distanceToEndOfPath < BotExtractManager.MinDistanceToExtract);
-
-            // If the path to the extract is invalid or the path is incomplete and the bot reached the end of it, select a new extract
-            if ((pathStatus == NavMeshPathStatus.PathInvalid) || reachedEndOfIncompletePath)
-            {
-                if (SAINPlugin.DebugSettings.Logs.DebugExtract)
+                if (Bot.Mover.WalkToPoint(point, false, 0.5f))
                 {
-                    Logger.LogWarning($"{BotOwner.name} has an invalid or incomplete path to extract. Status={pathStatus}, DistanceToEOP={distanceToEndOfPath}");
+                    Bot.Memory.Extract.ExtractStatus = EExtractStatus.MovingTo;
+                    var pathController = Bot.Mover;
+                    if (pathController?.ActivePath != null)
+                    {
+                        float distanceToEndOfPath = Vector3.Distance(BotOwner.Position, pathController.ActivePath.GetLastCorner().Position);
+                        bool reachedEndOfIncompletePath = (pathController.ActivePath.PathStatus == NavMeshPathStatus.PathPartial) && (distanceToEndOfPath < BotExtractManager.MinDistanceToExtract);
+
+                        // If the path to the extract is invalid or the path is incomplete and the bot reached the end of it, select a new extract
+                        if ((pathController.ActivePath.PathStatus == NavMeshPathStatus.PathInvalid) || reachedEndOfIncompletePath)
+                        {
+                            // Need to reset the search timer to prevent the bot from immediately selecting (possibly) the same extract
+                            BotManagerComponent.Instance.BotExtractManager.ResetExfilSearchTime(Bot);
+
+                            Bot.Memory.Extract.ExfilPoint = null;
+                            Bot.Memory.Extract.ExfilPosition = null;
+                        }
+                    }
                 }
-
-                // Need to reset the search timer to prevent the bot from immediately selecting (possibly) the same extract
-                BotManagerComponent.Instance.BotExtractManager.ResetExfilSearchTime(Bot);
-
-                Bot.Memory.Extract.ExfilPoint = null;
-                Bot.Memory.Extract.ExfilPosition = null;
             }
         }
 
@@ -239,7 +175,7 @@ namespace SAIN.Layers
 
                 float timeRemaining = ExtractTimer - Time.time;
                 Logger.LogInfo($"{BotOwner.name} Starting Extract Timer of {timeRemaining}");
-                BotOwner.Mover.MovementPause(timeRemaining);
+                Bot.Mover.PauseMovement(timeRemaining);
             }
 
             if (ExtractTimer < Time.time)

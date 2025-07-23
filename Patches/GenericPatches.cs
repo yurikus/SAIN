@@ -6,14 +6,15 @@ using HarmonyLib;
 using SAIN.Components;
 using SAIN.Components.PlayerComponentSpace;
 using SAIN.Helpers;
+using SAIN.Models.Structs;
+using SAIN.Preset.GlobalSettings;
 using SPT.Reflection.Patching;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
-
-using QuickGrenadeUseCallbackType = GInterface188;
-using FoodAndMedsEquipCallbackType = GInterface185;
-using SetInHandsMedsStruct = GStruct375<EBodyPart>;
+using FoodAndMedsEquipCallbackType = GInterface176;
+using QuickGrenadeUseCallbackType = GInterface179;
+using SetInHandsMedsStruct = GStruct353<EBodyPart>;
 
 namespace SAIN.Patches.Generic
 {
@@ -221,121 +222,51 @@ namespace SAIN.Patches.Generic
         }
     }
 
-    public class StopRefillMagsPatch : ModulePatch
+    /// <summary>
+    /// This function is called when a bot is activated, we are patching SAIN bots to remove any global painkiller effects or health regen.
+    /// </summary>
+    public class BotOwnerActivatePatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotReload), nameof(BotReload.method_1));
+            return AccessTools.Method(typeof(BotOwner), nameof(BotOwner.method_11));
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner ___BotOwner_0)
+        public static bool PatchPrefix(BotOwner __instance)
         {
-            return SAINPlugin.IsBotExluded(___BotOwner_0);
-        }
-    }
-
-    public class RefillMagazinePatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(BotReload), nameof(BotReload.method_2));
-        }
-
-        [PatchPrefix]
-        public static bool Patch(BotReload __instance, BotOwner ___botOwner_0, Weapon weapon, MagazineItemClass foundMag)
-        {
-            if (!___botOwner_0.GetPlayer.HealthController.IsAlive)
+            if (SAINPlugin.IsBotExluded(__instance))
             {
-                return false;
+                return true;
             }
-            AmmoItemClass ammoItemClass = method_3(weapon, foundMag, ___botOwner_0.GetPlayer);
-            if (ammoItemClass == null)
-            {
-                //__instance.NoAmmoForReloadCached = true;
-                return false;
-            }
-            //__instance.NoAmmoForReloadCached = false;
-            GStruct458 operationResult = foundMag.Apply(__instance.BotOwner_0.GetPlayer.InventoryController, ammoItemClass, ammoItemClass.StackObjectsCount, true);
-            if (operationResult.Failed)
-            {
-                Logger.LogDebug($"failed to fill mag [{operationResult.Error?.ToString()}]");
-            }
-            __instance.BotOwner_0.GetPlayer.InventoryController.TryRunNetworkTransaction(operationResult, new Callback(BotReload.smethod_0));
+			// ORIGINAL METHOD:
+			//if (__instance.Settings.FileSettings.Boss.EFFECT_PAINKILLER)
+			//{
+			//	__instance.GetPlayer.ActiveHealthController.DoPainKiller();
+			//}
+			//if (__instance.Settings.FileSettings.Boss.DISABLE_METABOLISM)
+			//{
+			//	__instance.GetPlayer.HealthController.DisableMetabolism();
+			//}
+			//if (__instance.Settings.FileSettings.Boss.EFFECT_REGENERATION_PER_MIN > 0f)
+			//{
+			//	__instance.GetPlayer.ActiveHealthController.DoScavRegeneration(__instance.Settings.FileSettings.Boss.EFFECT_REGENERATION_PER_MIN);
+			//}
+            // END ORIGINAL METHOD
+            __instance.GetPlayer.HealthController.DisableMetabolism();
             return false;
         }
-
-        private static AmmoItemClass method_3(Weapon weapon, MagazineItemClass foundMag, Player player)
-        {
-            Slot slot = weapon.HasChambers ? weapon.Chambers[0] : null;
-            _preallocatedAmmoList.Clear();
-            player.InventoryController.GetAcceptableItemsNonAlloc(BotReload.AvailableEquipmentSlots, _preallocatedAmmoList, null, null);
-            AmmoItemClass selectedAmmo = null;
-            foreach (AmmoItemClass inventoryAmmo in _preallocatedAmmoList)
-            {
-                bool slotAccepts = slot != null && slot.CanAccept(inventoryAmmo);
-                bool filterAccepts = foundMag.Cartridges.Filters.CheckItemFilter(inventoryAmmo) && (selectedAmmo == null || selectedAmmo.StackObjectsCount < inventoryAmmo.StackObjectsCount);
-                if (slotAccepts || filterAccepts)
-                {
-                    Logger.LogDebug($"Ammo [{inventoryAmmo.Name}] Slot Accepts? [{slotAccepts}] filterAccepts? [{filterAccepts}]");
-                    selectedAmmo = inventoryAmmo;
-                }
-            }
-            Logger.LogDebug($"Ammo [{selectedAmmo?.Name}] Selected out of {_preallocatedAmmoList.Count}");
-            _preallocatedAmmoList.Clear();
-            return selectedAmmo;
-        }
-
-        private static readonly List<AmmoItemClass> _preallocatedAmmoList = new(100);
-    }
-
-    public class GetAmmoForRefillPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(BotReload), nameof(BotReload.method_3));
-        }
-
-        [PatchPrefix]
-        public static bool Patch(BotOwner ___botOwner_0, Weapon weapon, MagazineItemClass foundMag, ref AmmoItemClass __result)
-        {
-            __result = method_3(weapon, foundMag, ___botOwner_0.GetPlayer);
-            return false;
-        }
-
-        private static AmmoItemClass method_3(Weapon weapon, MagazineItemClass foundMag, Player player)
-        {
-            Slot slot = weapon.HasChambers ? weapon.Chambers[0] : null;
-            _preallocatedAmmoList.Clear();
-            player.InventoryController.GetAcceptableItemsNonAlloc(BotReload.AvailableEquipmentSlots, _preallocatedAmmoList, null, null);
-            AmmoItemClass ammoItemClass = null;
-            foreach (AmmoItemClass ammoItemClass2 in _preallocatedAmmoList)
-            {
-                bool slotAccepts = slot != null && slot.CanAccept(ammoItemClass2);
-                bool filterAccepts = foundMag.Cartridges.Filters.CheckItemFilter(ammoItemClass2) && (ammoItemClass == null || ammoItemClass.StackObjectsCount < ammoItemClass2.StackObjectsCount);
-                Logger.LogDebug($"Ammo [{ammoItemClass2.Name}] Slot Accepts? [{slotAccepts}] filterAccepts? [{filterAccepts}]");
-                if (slotAccepts || filterAccepts)
-                {
-                    ammoItemClass = ammoItemClass2;
-                }
-            }
-            Logger.LogDebug($"Ammo [{ammoItemClass?.Name}] Selected out of {_preallocatedAmmoList.Count}");
-            _preallocatedAmmoList.Clear();
-            return ammoItemClass;
-        }
-
-        private static readonly List<AmmoItemClass> _preallocatedAmmoList = new(100);
     }
 
     public class SetEnvironmentPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(PlayerAIDataClass), nameof(PlayerAIDataClass.SetEnvironment));
+            return AccessTools.Method(typeof(GClass567), nameof(GClass567.SetEnvironment));
         }
 
         [PatchPostfix]
-        public static void Patch(PlayerAIDataClass __instance, IndoorTrigger trigger)
+        public static void Patch(GClass567 __instance, IndoorTrigger trigger)
         {
             BotManagerComponent.Instance?.PlayerEnviromentChanged(__instance?.Player?.ProfileId, trigger);
         }
@@ -363,9 +294,9 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotOwner ___BotOwner_0)
+        public static bool PatchPrefix(BotOwner ___botOwner_0)
         {
-            return SAINPlugin.IsBotExluded(___BotOwner_0);
+            return SAINPlugin.IsBotExluded(___botOwner_0);
         }
     }
 
@@ -400,10 +331,10 @@ namespace SAIN.Patches.Generic
         }
 
         [PatchPrefix]
-        public static void PatchPrefix(ref BotOwner ___BotOwner_0)
+        public static void PatchPrefix(ref BotOwner ___botOwner_0)
         {
             // Try to turn a gun's light off before swapping weapon.
-            ___BotOwner_0?.BotLight?.TurnOff(false, true);
+            ___botOwner_0?.BotLight?.TurnOff(false, true);
         }
     }
 
@@ -411,7 +342,7 @@ namespace SAIN.Patches.Generic
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(EnemyInfo), nameof(EnemyInfo.ShallISuppress));
+            return AccessTools.Method(typeof(EnemyInfo), nameof(EnemyInfo.ShallKnowEnemy));
         }
 
         [PatchPostfix]
@@ -481,78 +412,75 @@ namespace SAIN.Patches.Generic
         }
     }
 
-    public class AllowRequestPatch : ModulePatch
+    /// <summary>
+    /// This function is called when a voice line or gesture is activated.
+    /// We dont want bot voicelines or gestures triggering behavior here in other ai.
+    /// </summary>
+    public class BlockVoiceRequestsPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotRequestController), nameof(BotRequestController.method_2));
+            return AccessTools.Method(typeof(BotReceiver), nameof(BotReceiver.method_5));
         }
 
         [PatchPrefix]
-        public static bool Patch(BotRequestController __instance)
+        public static bool Patch(BotReceiver __instance, IPlayer player)
         {
-            BotRequest curRequest = __instance.Owner.BotRequestController.CurRequest;
-            if (curRequest == null)
-            {
-                return false;
-            }
-            if (!SAINEnableClass.GetSAIN(__instance.Owner, out BotComponent sain))
-            {
-                return true;
-            }
-            if (sain.HasEnemy && curRequest.Requester?.IsAI == true)
-            {
-                curRequest.Dispose();
-                return false;
-            }
+            if (!SAINEnableClass.IsBotInCombat(__instance.botOwner_0)) return true;
+            if (player?.IsAI == true) return false;
             return true;
         }
     }
 
-    public class FindRequestForMePatch : ModulePatch
+    public class BlockGrenadeThrowRequestsPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotGroupRequestController), nameof(BotGroupRequestController.FindForMe));
+            return AccessTools.Method(typeof(BotRequestController), nameof(BotRequestController.TryActivateThrowGrenadeRequestToPlace));
         }
 
         [PatchPrefix]
-        public static bool Patch(BotOwner executer, BotGroupRequestController __instance)
+        public static bool Patch(BotRequestController __instance, Player targetToThrow, ref bool __result)
         {
-            // Copied original code in FindForMe, but add check to see if requester is AI or not if this bot currently has an active enemy.
-            // START NEW //
-            if (!SAINEnableClass.GetSAIN(executer, out BotComponent sain))
-            {
-                return true;
-            }
-            if (!sain.HasEnemy)
-            {
-                return true;
-            }
-            // END NEW //
-
-            BotRequest botRequest = null;
-            foreach (BotRequest botRequest2 in __instance.ListOfRequests)
-            {
-                // START NEW //
-                IPlayer requestor = botRequest2.Requester;
-                if (requestor != null && requestor.IsAI)
-                {
-                    continue;
-                }
-                // END NEW //
-                if ((botRequest2.CanExecuteByMyself || (Player)botRequest2.Requester != executer.GetPlayer) && (!executer.Boss.IamBoss || executer.Boss.AllowRequestSelf || executer.GetPlayer.Id != botRequest2.Requester.Id) && botRequest2.CanStartExecute(executer))
-                {
-                    botRequest = botRequest2;
-                    break;
-                }
-            }
-            if (botRequest != null)
-            {
-                botRequest.Take(executer);
-                __instance.ListOfRequests.Remove(botRequest);
-            }
+            if (!SAINEnableClass.IsBotInCombat(__instance._owner)) return true;
+            __result = false;
             return false;
+        }
+    }
+
+    public class BlockGrenadeThrowRequestsPatch2 : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(BotRequestController), nameof(BotRequestController.TryActivateThrowGrenadeRequest));
+        }
+
+        [PatchPrefix]
+        public static bool Patch(BotRequestController __instance, Player targetToThrow, ref bool __result)
+        {
+            if (!SAINEnableClass.IsBotInCombat(__instance._owner)) return true;
+            __result = false;
+            return false;
+        }
+    }
+
+    public class BlockRequestPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(AIDataRequestController), nameof(AIDataRequestController.TryAdd));
+        }
+
+        [PatchPrefix]
+        public static bool Patch(BotRequest request, AIDataRequestController __instance, ref bool __result)
+        {
+            if (!SAINEnableClass.IsBotInCombat(__instance._aiData?.player_0)) return true;
+            if (request.Requester?.IsAI == true)
+            {
+                __result = false;
+                return false;
+            }
+            return true;
         }
     }
 }

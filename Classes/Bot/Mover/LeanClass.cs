@@ -10,19 +10,19 @@ namespace SAIN.SAINComponent.Classes.Mover
 {
     public class LeanClass : BotBase
     {
-        private const float LEAN_UPDATE_FOUND_FREQ = 0.75f;
+        private const float LEAN_UPDATE_FOUND_FREQ = 0.33f;
         private const float LEAN_UPDATE_NOT_FOUND_FREQ = 0.25f;
         private const float LEAN_RAYCAST_OFFSET_DIST = 0.66f;
         private const float LEAN_MAX_RAYCAST_DIST = 16f;
-        private const float RESET_LEAN_AFTER_TIME = 1f;
-        private const float MAX_CORNER_DISTANCE_LEAN = 30f;
+        private const float RESET_LEAN_AFTER_TIME = 0.66f;
+        private const float MAX_CORNER_DISTANCE_LEAN = 12f;
         private const float MAX_CORNER_DISTANCE_LEAN_SQR = MAX_CORNER_DISTANCE_LEAN * MAX_CORNER_DISTANCE_LEAN;
 
         public LeanSetting LeanDirection { get; private set; }
         public LeanSetting LastLeanDirection { get; private set; }
         public bool CanLeanByState { get; private set; }
         public bool IsRaycastLeaning { get; private set; }
-        public SmoothDampenedFloat LeanAngleValue { get; } = new(0.2f);
+        public SmoothDampenedFloat LeanAngleValue { get; } = new(0.5f);
 
         public LeanClass(BotComponent sain) : base(sain)
         {
@@ -32,7 +32,6 @@ namespace SAIN.SAINComponent.Classes.Mover
         private static readonly ECombatDecision[] DontLean =
         [
             ECombatDecision.Retreat,
-            ECombatDecision.RunToCover,
             ECombatDecision.RunAway,
             ECombatDecision.MeleeAttack,
         ];
@@ -57,9 +56,9 @@ namespace SAIN.SAINComponent.Classes.Mover
                     LeanSetting.Right => 5f,
                     _ => 0f,
                 };
-                LeanAngleValue.Set(num);
-                float tiltValue = LeanAngleValue.Get(GameWorldComponent.WorldTickDeltaTime);
-                Player.MovementContext.SetTilt(tiltValue);
+                //LeanAngleValue.Set(num);
+                //float tiltValue = LeanAngleValue.Get(Time.fixedDeltaTime);
+                Player.MovementContext.SetTilt(num);
             }
         }
 
@@ -84,7 +83,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                 {
                     if (_leanTimer < Time.time)
                     {
-                        var enemy = Bot.CurrentTarget.CurrentTargetEnemy;
+                        var enemy = Bot.GoalEnemy;
                         FindLean(enemy);
                         float timeAdd = LeanDirection == LeanSetting.None ? LEAN_UPDATE_NOT_FOUND_FREQ : LEAN_UPDATE_FOUND_FREQ;
                         _leanTimer = Time.time + timeAdd;
@@ -105,16 +104,16 @@ namespace SAIN.SAINComponent.Classes.Mover
             {
                 return false;
             }
-            if (!Bot.SAINLayersActive)
+            if (!Bot.SAINLayersActive && !Bot.HasEnemy)
             {
                 return false;
             }
-            if (Bot.Mover.PathFollower.Running)
+            if (Bot.Mover.Running)
             {
                 return false;
             }
             var CurrentDecision = Bot.Decision.CurrentCombatDecision;
-            var enemy = Bot.CurrentTarget.CurrentTargetEnemy;
+            var enemy = Bot.GoalEnemy;
             if (enemy == null || DontLean.Contains(CurrentDecision) || Bot.Suppression.IsHeavySuppressed)
             {
                 return false;
@@ -124,7 +123,7 @@ namespace SAIN.SAINComponent.Classes.Mover
                 resetLean = false;
                 return false;
             }
-            if (enemy.IsVisible && Bot.Decision.CurrentSelfDecision != ESelfDecision.None)
+            if (enemy.IsVisible && Bot.Decision.CurrentSelfDecision != ESelfActionType.None)
             {
                 return false;
             }
@@ -134,7 +133,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             {
                 return false;
             }
-            if (CurrentDecision == ECombatDecision.HoldInCover)
+            if (Bot.Cover.CoverInUse != null)
             {
                 resetLean = false;
                 return false;
@@ -154,28 +153,23 @@ namespace SAIN.SAINComponent.Classes.Mover
                 return;
             }
 
-            var blindCornerLean = FindLeanFromBlindCornerAngle(enemy, 1f);
-            if (blindCornerLean != LeanSetting.None)
-            {
+            var blindCornerLean = FindLeanFromBlindCornerAngle(enemy, 1);
                 FastLean(blindCornerLean);
-                return;
-            }
-
-            DirectLineOfSight = CheckOffSetRay(lastKnownPlace.Position, 0f, 0f, out var direct);
-            if (DirectLineOfSight)
-            {
-                if (Time.time - _timeLastLeaned > RESET_LEAN_AFTER_TIME)
-                    FastLean(LeanSetting.None);
-
-                return;
-            }
-
-            var raycastLean = FindLeanDirectionRayCast(lastKnownPlace.Position);
-            if (raycastLean != LeanSetting.None || Time.time - _timeLastLeaned > RESET_LEAN_AFTER_TIME)
-            {
-                IsRaycastLeaning = raycastLean != LeanSetting.None;
-                FastLean(raycastLean);
-            }
+            //DirectLineOfSight = CheckOffSetRay(lastKnownPlace.Position, 0f, 0f, out var direct);
+            //if (DirectLineOfSight)
+            //{
+            //    if (Time.time - _timeLastLeaned > RESET_LEAN_AFTER_TIME)
+            //        FastLean(LeanSetting.None);
+            //
+            //    return;
+            //}
+            //
+            //var raycastLean = FindLeanDirectionRayCast(lastKnownPlace.Position);
+            //if (raycastLean != LeanSetting.None || Time.time - _timeLastLeaned > RESET_LEAN_AFTER_TIME)
+            //{
+            //    IsRaycastLeaning = raycastLean != LeanSetting.None;
+            //    FastLean(raycastLean);
+            //}
         }
 
         public LeanSetting FindLeanFromBlindCornerAngle(Enemy enemy, float minAngle = -1f)
@@ -214,6 +208,11 @@ namespace SAIN.SAINComponent.Classes.Mover
             {
                 _stopHoldLeanTime = Time.time + duration;
             }
+        }
+
+        public void ResetHoldLean()
+        {
+            _stopHoldLeanTime = 0;
         }
 
         private float _leanTimer = 0f;
@@ -292,7 +291,7 @@ namespace SAIN.SAINComponent.Classes.Mover
         private bool CheckOffSetRay(Vector3 targetPos, float angle, float dist, out Vector3 Point)
         {
             Vector3 startPos = BotOwner.Position;
-            startPos.y = Bot.Transform.HeadPosition.y;
+            startPos.y = Bot.Transform.EyePosition.y;
 
             if (dist > 0f)
             {

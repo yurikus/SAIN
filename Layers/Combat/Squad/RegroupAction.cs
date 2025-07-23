@@ -1,84 +1,63 @@
 ﻿using DrakiaXYZ.BigBrain.Brains;
 using EFT;
+using SAIN.SAINComponent.Classes.EnemyClasses;
 using UnityEngine;
 
 namespace SAIN.Layers.Combat.Squad
 {
-    internal class RegroupAction : CombatAction, ISAINAction
+    internal class RegroupAction(BotOwner bot) : BotAction(bot, nameof(RegroupAction)), IBotAction
     {
-        public RegroupAction(BotOwner bot) : base(bot, nameof(RegroupAction))
-        {
-        }
-
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
-        }
-
         public override void Update(CustomLayer.ActionData data)
         {
-            this.StartProfilingSample("Update");
+            
+            Enemy enemy = Bot.GoalEnemy;
             var SquadLeadPos = Bot.Squad.LeaderComponent?.Position;
             if (SquadLeadPos != null)
             {
-                Bot.Mover.GoToPoint(SquadLeadPos.Value, out _);
-                CheckShouldSprint(SquadLeadPos.Value);
+                bool hasEnemy = enemy != null;
+                bool enemyLOS = enemy?.InLineOfSight == true;
+                float leadDist = (SquadLeadPos.Value - BotOwner.Position).magnitude;
+                float enemyDist = hasEnemy ? enemy.KnownPlaces.BotDistanceFromLastKnown : 999f;
+
+                bool sprint =
+                    hasEnemy &&
+                    leadDist > 30f &&
+                    !enemyLOS &&
+                    enemyDist > 50f;
+
+                if (_nextChangeSprintTime < Time.time)
+                {
+                    _nextChangeSprintTime = Time.time + 1f;
+                    if (sprint)
+                    {
+                        Bot.Mover.RunToPoint(SquadLeadPos.Value);
+                    }
+                    else
+                    {
+                        Bot.Mover.WalkToPoint(SquadLeadPos.Value);
+                    }
+                }
             }
 
             Bot.Mover.SetTargetPose(1f);
             Bot.Mover.SetTargetMoveSpeed(1f);
-
-            if (!Bot.Mover.PathFollower.Running)
-            {
-                Shoot.ShootAnyVisibleEnemies(Bot.Enemy);
-                Bot.Steering.SteerByPriority(Bot.Enemy);
-            }
-            this.EndProfilingSample();
+            
         }
 
-        public override void Start()
+        public override void OnSteeringTicked()
         {
-            Toggle(true);
-        }
-
-        private void CheckShouldSprint(Vector3 pos)
-        {
-            bool hasEnemy = Bot.HasEnemy;
-            bool enemyLOS = Bot.Enemy?.InLineOfSight == true;
-            float leadDist = (pos - BotOwner.Position).magnitude;
-            float enemyDist = hasEnemy ? (Bot.Enemy.EnemyIPlayer.Position - BotOwner.Position).magnitude : 999f;
-
-            bool sprint =
-                hasEnemy &&
-                leadDist > 30f &&
-                !enemyLOS &&
-                enemyDist > 50f;
-
-            if (Bot.Steering.SteerByPriority(null, false))
+            Enemy enemy = Bot.GoalEnemy;
+            if (!Shoot.ShootAnyVisibleEnemies(enemy))
             {
-                sprint = false;
+                Bot.Suppression.TrySuppressAnyEnemy(enemy, Bot.EnemyController.KnownEnemies);
             }
-
-            if (_nextChangeSprintTime < Time.time)
+            if (!Bot.Steering.SteerByPriority(enemy))
             {
-                _nextChangeSprintTime = Time.time + 1f;
-                if (sprint)
-                {
-                    Bot.Mover.Sprint(true);
-                }
-                else
-                {
-                    Bot.Mover.Sprint(false);
-                    Bot.Steering.SteerByPriority();
-                }
+                Bot.Steering.LookToMovingDirection();
             }
         }
+
 
         private float _nextChangeSprintTime;
-
-        public override void Stop()
-        {
-            Toggle(false);
-        }
     }
 }

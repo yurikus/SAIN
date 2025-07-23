@@ -1,6 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net471</TargetFramework>
     <LangVersion>latest</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
@@ -14,11 +14,7 @@
   </PropertyGroup>
   <ItemGroup>
     <None Include="References\**" />
-  </ItemGroup>
-  <ItemGroup>
-    <Compile Remove="SAINServerMod\**" />
-    <EmbeddedResource Remove="SAINServerMod\**" />
-    <None Remove="SAINServerMod\**" />
+    <None Include="ServerMod\**" />
   </ItemGroup>
 
   <ItemGroup>
@@ -48,8 +44,8 @@
     <Reference Include="Unity.TextMeshPro" HintPath="References\Unity.TextMeshPro.dll" Private="false" />
   </ItemGroup>
 
-  <!--<Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(ProjectDir)\..\..\BepInEx\plugins\SAIN\$(TargetFileName)&quot;" />
-  </Target>-->
+  <Target Name="PostBuild" AfterTargets="PostBuildEvent">
+    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(ProjectDir)\..\..\BepInEx\plugins\SAIN\$(TargetFileName)&quot;&#xD;&#xA;copy &quot;$(TargetPath)&quot; &quot;$(ProjectDir)\..\SPT 3.11 DEBUG\BepInEx\plugins\SAIN\$(TargetFileName)&quot;" />
+  </Target>
 
 </Project>

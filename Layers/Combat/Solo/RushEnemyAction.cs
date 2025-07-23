@@ -1,5 +1,6 @@
 ﻿using DrakiaXYZ.BigBrain.Brains;
 using EFT;
+using MonoMod.Cil;
 using SAIN.Helpers;
 using SAIN.Models.Enums;
 using SAIN.Preset.GlobalSettings;
@@ -9,24 +10,21 @@ using UnityEngine.AI;
 
 namespace SAIN.Layers.Combat.Solo
 {
-    internal class RushEnemyAction : CombatAction, ISAINAction
+    internal class RushEnemyAction(BotOwner bot) : BotAction(bot, nameof(RushEnemyAction)), IBotAction
     {
-        public RushEnemyAction(BotOwner bot) : base(bot, nameof(RushEnemyAction))
-        {
-        }
-
         public override void Update(CustomLayer.ActionData data)
         {
-            this.StartProfilingSample("Update");
+            
             Bot.Mover.SetTargetPose(1f);
             Bot.Mover.SetTargetMoveSpeed(1f);
             updateRushBehavior();
-            this.EndProfilingSample();
+            
         }
 
         private void updateRushBehavior()
         {
-            if (!checkHasEnemy())
+            _enemy = Bot.GoalEnemy;
+            if (_enemy == null)
             {
                 Bot.Steering.SteerByPriority(null, true);
             }
@@ -41,31 +39,23 @@ namespace SAIN.Layers.Combat.Solo
             }
         }
 
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
-        }
-
-        private bool checkHasEnemy()
-        {
-            _enemy = Bot.Enemy;
-            return _enemy != null;
-        }
-
         private void enemyInSight()
         {
             checkJumpEnemyInSight();
-
-            Shoot.ShootAnyVisibleEnemies(_enemy);
-            Bot.Mover.Sprint(false);
+            if (Bot.Mover.Running) Bot.Mover.ActivePath?.RequestEndSprint(SAINComponent.Classes.Mover.ESprintUrgency.None, "enemy in sight");
             Bot.Mover.DogFight.DogFightMove(true, _enemy);
+        }
 
-            if (_enemy.IsVisible && _enemy.CanShoot)
+        public override void OnSteeringTicked()
+        {
+            if (!Shoot.ShootAnyVisibleEnemies(_enemy))
             {
-                Bot.Steering.SteerByPriority(_enemy);
-                return;
+                Bot.Suppression.TrySuppressAnyEnemy(_enemy, Bot.EnemyController.KnownEnemies);
             }
-            Bot.Steering.LookToEnemy(_enemy);
+            if (!Bot.Steering.SteerByPriority(_enemy, false))
+            {
+                Bot.Steering.LookToLastKnownEnemyPosition(_enemy);
+            }
         }
 
         private void checkJump()
@@ -77,9 +67,9 @@ namespace SAIN.Layers.Combat.Solo
             if (_shallTryJump && TryJumpTimer < Time.time && Bot.Player.IsSprintEnabled)
             {
                 //&& Bot.Enemy.Path.PathDistance > 3f
-                var corner = _enemy.Path.EnemyCorners.GroundPosition(ECornerType.Last);
-                if (corner != null &&
-                    (corner.Value - Bot.Position).sqrMagnitude < 1f)
+                NavMeshPath enemyPath = _enemy.Path.PathToEnemy;
+                if (enemyPath.corners.Length > 2 && 
+                    (enemyPath.corners[enemyPath.corners.Length - 2] - Bot.Position).sqrMagnitude < 1f)
                 {
                     TryJumpTimer = Time.time + 3f;
                     Bot.Mover.TryJump();
@@ -117,14 +107,10 @@ namespace SAIN.Layers.Combat.Solo
         {
             if (_updateMoveTime < Time.time)
             {
-                if (Bot.Mover.PathFollower.Moving && Bot.Mover.PathFollower.MoveData.Canceling)
-                {
-                     _updateMoveTime = Time.time + 0.1f;
-                    return;
-                }
                 if (updateMove(_enemy))
                 {
                     _updateMoveTime = Time.time + 2f;
+                    return;
                 }
                 _updateMoveTime = Time.time + 0.1f;
             }
@@ -144,7 +130,7 @@ namespace SAIN.Layers.Combat.Solo
                 return false;
             }
 
-            var sprintController = Bot.Mover.PathFollower;
+            var sprintController = Bot.Mover;
             float pathDistance = enemy.Path.PathLength;
             if (pathDistance <= 1f && sprintController.Moving)
             {
@@ -155,7 +141,7 @@ namespace SAIN.Layers.Combat.Solo
                 return true;
             }
             _lastMovePos = lastKnown.Value;
-            if (pathDistance > BotOwner.Settings.FileSettings.Move.RUN_TO_COVER_MIN && sprintController.RunToPointByWay(enemy.Path.PathToEnemy, SAINComponent.Classes.Mover.ESprintUrgency.High, true))
+            if (pathDistance > BotOwner.Settings.FileSettings.Move.RUN_TO_COVER_MIN && sprintController.RunToPointByWay(enemy.Path.PathToEnemy, true, -1, SAINComponent.Classes.Mover.ESprintUrgency.High, true))
             {
                 return true;
             }
@@ -163,7 +149,7 @@ namespace SAIN.Layers.Combat.Solo
             {
                 return true;
             }
-            if (Bot.Mover.GoToEnemy(enemy, -1, false, true))
+            if (Bot.Mover.WalkToPointByWay(enemy.Path.PathToEnemy))
             {
                 return true;
             }
@@ -175,9 +161,7 @@ namespace SAIN.Layers.Combat.Solo
 
         public override void Start()
         {
-            checkHasEnemy();
-            Toggle(true);
-
+            base.Start();
             _shallTryJump = Bot.Info.PersonalitySettings.Rush.CanJumpCorners
                 //&& Bot.Decision.CurrentSquadDecision != SquadDecision.PushSuppressedEnemy
                 && EFTMath.RandomBool(Bot.Info.PersonalitySettings.Rush.JumpCornerChance);
@@ -190,9 +174,8 @@ namespace SAIN.Layers.Combat.Solo
 
         public override void Stop()
         {
-            Toggle(false);
+            base.Stop();
             Bot.Mover.DogFight.ResetDogFightStatus();
-            //Bot.Mover.PathWalker.CancelRun(0.25f);
         }
     }
 }

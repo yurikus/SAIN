@@ -2,6 +2,8 @@
 using EFT;
 using EFT.Interactive;
 using HarmonyLib;
+using SAIN.Components;
+using SAIN.Components.PlayerComponentSpace;
 using SAIN.Preset.GlobalSettings;
 using SPT.Reflection.Patching;
 using System.Collections;
@@ -27,10 +29,11 @@ namespace SAIN.Patches.Movement
             {
                 return false;
             }
-            BotOwner botOwner = __instance.BotOwner_0;
+            BotOwner botOwner = __instance.botOwner_0;
+            if (SAINEnableClass.IsBotInCombat(botOwner)) return false;
             if (__instance.NoSprint)
             {
-                __instance.Player.EnableSprint(false);
+                __instance._player.EnableSprint(false);
                 return false;
             }
             if (val && botOwner.Mover.HasPathAndNoComplete)
@@ -51,8 +54,84 @@ namespace SAIN.Patches.Movement
             {
                 botOwner.SetTargetMoveSpeed(1f);
             }
-            __instance.Player.EnableSprint(val);
+            __instance._player.EnableSprint(val);
             return false;
+        }
+    }
+
+    /// <summary>
+    /// for debug purposes
+    /// </summary>
+    public class PlayerEnableSprintPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(BasePhysicalClass), nameof(BasePhysicalClass.Sprint));
+        }
+
+        [PatchPrefix]
+        public static bool Sprint(bool target, BasePhysicalClass __instance)
+        {
+            if (target) return true;
+            Logger.LogWarning("stop sprinting");
+            if (target == __instance.bool_2) return true;
+            IPlayer player = __instance.iobserverToPlayerBridge_0.iPlayer;
+            if (player?.IsAI == true &&
+                __instance.bool_2 &&
+                GameWorldComponent.TryGetPlayerComponent(player, out PlayerComponent comp) &&
+                comp.BotComponent?.Mover.Moving == true)
+            {
+                SAIN.Logger.LogError("WHO DID IT");
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Blocks pose changes when a player is sprinting for ai
+    /// </summary>
+    public class PlayerSetPosePatch : ModulePatch
+    {
+        private static readonly FieldInfo playerField = AccessTools.Field(typeof(MovementContext), "_player");
+
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(RunStateClass), nameof(RunStateClass.ChangePose));
+        }
+
+        [PatchPrefix]
+        public static bool Patch(RunStateClass __instance)
+        {
+            if (playerField.GetValue(__instance.MovementContext) is Player player)
+            {
+                if (player.IsAI && __instance.MovementContext.IsSprintEnabled)
+                {
+                    __instance.MovementContext.SetPoseLevel(1f, true);
+                    return false;
+                }
+                return true;
+            }
+            else
+            {
+                Logger.LogError("nope");
+            }
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Blocks speed changes when a player is sprinting for ai
+    /// </summary>
+    public class PlayerSetSpeedPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod()
+        {
+            return AccessTools.Method(typeof(Player), nameof(Player.ChangeSpeed));
+        }
+
+        [PatchPrefix]
+        public static void Patch(ref float speedDelta, Player __instance)
+        {
         }
     }
 
@@ -80,6 +159,7 @@ namespace SAIN.Patches.Movement
     public class SetDoorCollisionPatch : ModulePatch
     {
         private const float NO_COLLISION_INTERVAL = 3.0f;
+        private const float BOT_DISTANCE_TO_DISABLE_COLLISION = 20f;
 
         protected override MethodBase GetTargetMethod()
         {
@@ -93,6 +173,8 @@ namespace SAIN.Patches.Movement
             {
                 case EDoorState.Open:
                 case EDoorState.Shut:
+                case EDoorState.Breaching:
+                case EDoorState.Interacting:
                     break;
 
                 default:
@@ -102,7 +184,7 @@ namespace SAIN.Patches.Movement
             {
                 for (int i = 0; i < _preAllocArray.Length; i++)
                     _preAllocArray[i] = null;
-                Physics.OverlapSphereNonAlloc(__instance.transform.position, 20, _preAllocArray, LayerMaskClass.PlayerMask);
+                Physics.OverlapSphereNonAlloc(__instance.transform.position, BOT_DISTANCE_TO_DISABLE_COLLISION, _preAllocArray, LayerMaskClass.PlayerMask);
                 foreach (var collider in _preAllocArray)
                 {
                     if (collider != null)
@@ -121,7 +203,7 @@ namespace SAIN.Patches.Movement
             }
         }
 
-        private static IEnumerator SetDoorCollisionAfterDelay(Player player, Collider playerCollider, Collider doorCollider, float delay)
+        public static IEnumerator SetDoorCollisionAfterDelay(Player player, Collider playerCollider, Collider doorCollider, float delay)
         {
             if (playerCollider != null && doorCollider != null && player != null)
             {
@@ -163,20 +245,6 @@ namespace SAIN.Patches.Movement
         }
     }
 
-    public class GlobalLookPatch : ModulePatch
-    {
-        protected override MethodBase GetTargetMethod()
-        {
-            return AccessTools.Method(typeof(BotGlobalLookData), nameof(BotGlobalLookData.Update));
-        }
-
-        [PatchPostfix]
-        public static void PatchPrefix(BotGlobalLookData __instance)
-        {
-            __instance.SHOOT_FROM_EYES = false;
-        }
-    }
-
     public class GlobalShootSettingsPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
@@ -187,7 +255,7 @@ namespace SAIN.Patches.Movement
         [PatchPostfix]
         public static void PatchPrefix(BotGlobalShootData __instance)
         {
-            __instance.CAN_STOP_SHOOT_CAUSE_ANIMATOR = false;
+            //__instance.CAN_STOP_SHOOT_CAUSE_ANIMATOR = true;
             __instance.MAX_DIST_COEF = 100f;
         }
     }
@@ -199,27 +267,11 @@ namespace SAIN.Patches.Movement
             return AccessTools.Method(typeof(ShootData), nameof(ShootData.method_1));
         }
 
-        [PatchPostfix]
-        public static bool PatchPostfix(EPlayerState nextstate, ShootData __instance)
+        [PatchPrefix]
+        public static bool PatchPostfix(ShootData __instance)
         {
-            switch (nextstate)
-            {
-                case EPlayerState.Jump:
-                case EPlayerState.FallDown:
-                case EPlayerState.Pickup:
-                case EPlayerState.Open:
-                case EPlayerState.Close:
-                case EPlayerState.Unlock:
-                case EPlayerState.DoorInteraction:
-                case EPlayerState.Prone2Stand:
-                case EPlayerState.Transit2Prone:
-                    __instance.CanShootByState = true;
-                    return false;
-
-                default:
-                    break;
-            }
-            return true;
+            __instance.CanShootByState = true;
+            return false;
         }
     }
 
@@ -231,9 +283,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(PlayerPhysicalClass __instance)
+        public static bool PatchPrefix(Player ___player_0)
         {
-            if (__instance.Player_0.IsAI)
+            if (___player_0.IsAI)
             {
                 return false;
             }
@@ -252,18 +304,18 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, BotOwner ___BotOwner_0)
+        public static bool PatchPrefix(BotMover __instance, BotOwner ___botOwner_0)
         {
-            if (!SAINEnableClass.IsBotInCombat(___BotOwner_0))
+            if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
             {
                 return true;
             }
             __instance.LocalAvoidance.DropOffset();
-            __instance.PositionOnWayInner = ___BotOwner_0.Position;
+            __instance.PositionOnWayInner = ___botOwner_0.Position;
 
             //__instance.method_16();
             //__instance.method_15();
-            __instance.method_14();
+            __instance.method_11();
             //__instance.LocalAvoidance.ManualUpdate();
             return false;
         }
@@ -280,9 +332,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, BotOwner ___BotOwner_0)
+        public static bool PatchPrefix(BotMover __instance, BotOwner ___botOwner_0)
         {
-            if (SAINEnableClass.IsBotInCombat(___BotOwner_0))
+            if (SAINEnableClass.IsBotInCombat(___botOwner_0))
             {
                 return false;
             }
@@ -298,9 +350,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(PlayerPhysicalClass __instance)
+        public static bool PatchPrefix(Player ___player_0)
         {
-            if (__instance.Player_0.IsAI)
+            if (___player_0.IsAI)
             {
                 return false;
             }
@@ -312,35 +364,17 @@ namespace SAIN.Patches.Movement
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass501), nameof(GClass501.method_0));
+            return AccessTools.Method(typeof(GClass485), nameof(GClass485.method_0));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(GClass501 __instance, BotOwner ___BotOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck)
+        public static bool PatchPrefix(GClass485 __instance, BotOwner ___botOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck, ref bool __result)
         {
-            if (!SAINEnableClass.IsBotInCombat(___BotOwner_0))
+            if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
             {
                 return true;
             }
-            if (___BotOwner_0.BotLay.IsLay &&
-                getUpWithCheck)
-            {
-                Vector3 vector = pos - ___BotOwner_0.Mover.PositionOnWay;
-                if (vector.y < 0.5f)
-                {
-                    vector.y = 0f;
-                }
-                if (vector.sqrMagnitude > 0.2f)
-                {
-                    ___BotOwner_0.BotLay.GetUp(getUpWithCheck);
-                }
-                if (___BotOwner_0.BotLay.IsLay)
-                {
-                    return false;
-                }
-            }
-            ___BotOwner_0.WeaponManager.Stationary.StartMove();
-            __instance.SlowAtTheEnd = slowAtTheEnd;
+            __result = false;
             return false;
         }
     }
@@ -353,13 +387,13 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BasePhysicalClass __instance)
+        public static bool PatchPrefix(bool ___bool_7, BasePhysicalClass.IObserverToPlayerBridge ___iobserverToPlayerBridge_0, BasePhysicalClass __instance)
         {
             //if (___bool_7)
             //{
             //    return true;
             //}
-            IPlayer player = __instance.IobserverToPlayerBridge_0.iPlayer;
+            IPlayer player = ___iobserverToPlayerBridge_0.iPlayer;
             if (player == null)
             {
                 Logger.LogWarning($"Player is Null, can't set weight limits for AI.");
@@ -375,43 +409,43 @@ namespace SAIN.Patches.Movement
             }
 
             // Copy Pasted from original EFT code, there is a check to not enable weight limits for AI
-            var stamina = Singleton<BackendConfigSettingsClass>.Instance.Stamina;
-            float d = __instance.IobserverToPlayerBridge_0.Skills.CarryingWeightRelativeModifier * __instance.IobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightRelativeModifier;
-            Vector2 b = new Vector2(__instance.IobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightAbsoluteModifier, __instance.IobserverToPlayerBridge_0.iPlayer.HealthController.CarryingWeightAbsoluteModifier);
             BackendConfigSettingsClass.InertiaSettings inertia = Singleton<BackendConfigSettingsClass>.Instance.Inertia;
-            Vector3 b2 = new Vector3(inertia.InertiaLimitsStep * (float)__instance.IobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, inertia.InertiaLimitsStep * (float)__instance.IobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, 0f);
+            Vector3 b2 = new(inertia.InertiaLimitsStep * (float)___iobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, inertia.InertiaLimitsStep * (float)___iobserverToPlayerBridge_0.Skills.Strength.SummaryLevel, 0f);
             __instance.BaseInertiaLimits = inertia.InertiaLimits + b2;
-            __instance.WalkOverweightLimits = stamina.WalkOverweightLimits * d + b;
-            __instance.BaseOverweightLimits = stamina.BaseOverweightLimits * d + b;
-            __instance.SprintOverweightLimits = stamina.SprintOverweightLimits * d + b;
-            __instance.WalkSpeedOverweightLimits = stamina.WalkSpeedOverweightLimits * d + b;
+            //__instance.WalkOverweightLimits = stamina.WalkOverweightLimits * d + b;
+            //__instance.BaseOverweightLimits = stamina.BaseOverweightLimits * d + b;
+            //__instance.SprintOverweightLimits = stamina.SprintOverweightLimits * d + b;
+            //__instance.WalkSpeedOverweightLimits = stamina.WalkSpeedOverweightLimits * d + b;
+            __instance.WalkOverweightLimits.Set(9000f, 10000f);
+            __instance.BaseOverweightLimits.Set(9000f, 10000f);
+            __instance.SprintOverweightLimits.Set(9000f, 10000f);
+            __instance.WalkSpeedOverweightLimits.Set(9000f, 10000f);
             // End of CopyPaste
 
             return false;
         }
     }
 
-    /*public class DoorOpenerPatch : ModulePatch
+    public class DoorOpenerPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotDoorOpener), nameof(BotDoorOpener.ManualUpdate));
+            return AccessTools.Method(typeof(BotDoorOpener), nameof(BotDoorOpener.Update));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotDoorOpener __instance)
+        public static bool PatchPrefix(ref BotOwner ____owner, ref bool __result)
         {
             var settings = GlobalSettingsClass.Instance.General.Doors;
-            if (settings.DisableAllDoors)
+            if (settings.DisableAllDoors && !ModDetection.ProjectFikaLoaded)
             {
                 __result = false;
                 return false;
             }
-            if (settings.NewDoorOpening &&
-                SAINEnableClass.GetSAIN(__instance.Owner, out var botComponent) &&
-                botComponent.SAINLayersActive)
+            if (SAINEnableClass.GetSAIN(____owner, out var botComponent) &&
+                (botComponent.SAINLayersActive || botComponent.HasEnemy))
             {
-                botComponent.DoorOpener.FindDoorsToOpen();
+                __result = false;
                 return false;
             }
             return true;
@@ -422,7 +456,7 @@ namespace SAIN.Patches.Movement
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(WorldInteractiveObject), nameof(WorldInteractiveObject.GetSqrDistanceToMyPlayer));
+            return AccessTools.Method(typeof(WorldInteractiveObject), nameof(WorldInteractiveObject.method_4));
         }
 
         [PatchPrefix]
@@ -434,5 +468,5 @@ namespace SAIN.Patches.Movement
             }
             return true;
         }
-    }*/
+    }
 }

@@ -21,19 +21,39 @@ namespace SAIN.Layers
                 var info = bot.Info;
                 if (debug.Overlay_Info)
                 {
-                    stringBuilder.AppendLine($"Name: [{bot.Person.Name}] Nickname: [{bot.Player.Profile.Nickname}] Personality: [{info.Personality}] Type: [{info.Profile.WildSpawnType}] PowerLevel: [{info.Profile.PowerLevel}]");
-                    stringBuilder.AppendLabeledValue("In Combat", $"{bot.IsInCombat}", Color.white, Color.yellow);
-                    stringBuilder.AppendLabeledValue("Target Enemy", $"{bot.CurrentTarget?.CurrentTargetEnemy?.EnemyName}", Color.white, Color.yellow);
-                    stringBuilder.AppendLabeledValue("Goal Enemy", $"{bot.Enemy?.EnemyName}", Color.white, Color.yellow);
-                    //stringBuilder.AppendLabeledValue("Active", $"{bot.BotActive}", Color.white, Color.yellow);
-                    //stringBuilder.AppendLabeledValue("Standby", $"{bot.BotInStandBy}", Color.white, Color.yellow);
-                    //stringBuilder.AppendLabeledValue("SAIN Layers Active", $"{bot.SAINLayersActive}", Color.white, Color.yellow);
-                    stringBuilder.AppendLine(decisionInfo(bot));
+                    stringBuilder.AppendLine($"Name: [{bot.PlayerComponent.Name}] Nickname: [{bot.Player.Profile.Nickname}] Personality: [{info.Personality}] Type: [{info.Profile.WildSpawnType}] PowerLevel: [{info.Profile.PowerLevel}]");
+                    stringBuilder.AppendLine($"In Combat [{bot.IsInCombat}] Layers Active [{bot.SAINLayersActive}]", Color.white);
+                    var enemy = bot.GoalEnemy;
+                    if (enemy != null)
+                    {
+                        stringBuilder.AppendLine($"Goal Enemy: [{enemy.EnemyName}] Distance: [{enemy.RealDistance.Round100()}] IsVisible: [{enemy.IsVisible}]");
+                        stringBuilder.AppendLine($"VisiblePathPoint: [{enemy.VisiblePathPoint}] Dist2Bot: [{enemy.VisiblePathPointDistanceToBot}] DistToLN: [{enemy.VisiblePathPointDistanceToEnemyLastKnown}]");
+                        stringBuilder.AppendLine($"Path: [{enemy.Path.PathToEnemyStatus}] Nodes: [{enemy.Path.AllPathNodeCount}] corners: [{enemy.Path.PathCorners?.Length}]");
+                        stringBuilder.AppendLine($" Enemy Statuses: " +
+                            $"VULN: [{enemy.Status.VulnerableAction}] " +
+                            $"GREN: [{enemy.Status.EnemyHasGrenadeOut}] " +
+                            $"HEAL: [{enemy.Status.EnemyIsHealing}] " +
+                            $"LOOT:[{enemy.Status.EnemyIsLooting}] " +
+                            $"REL:[{enemy.Status.EnemyIsReloading}] " +
+                            $"LOOK:[{enemy.Status.EnemyLookAtMe}] " +
+                            $"SUR:[{enemy.Status.EnemyUsingSurgery}] " +
+                            $"HEAR:[{enemy.Status.HeardRecently}] " +
+                            $"SHOTATME:[{enemy.Status.ShotAtMe}:{enemy.Status.ShotAtMeRecently}] " +
+                            $"SHOTME:[{enemy.Status.ShotMe}]" +
+                            $"POINT:[{enemy.Status.PointingWeaponAtMe}]");
+                    }
+                    else
+                    {
+                        stringBuilder.AppendLine($"Goal Enemy: [null]");
+                    }
                     stringBuilder.AppendLabeledValue("Steering", $"{bot.Steering.CurrentSteerPriority} : {bot.Steering.EnemySteerDir}", Color.white, Color.yellow);
+                    stringBuilder.AppendLine(decisionInfo(bot));
                     stringBuilder.AppendLabeledValue("DogFight Status", $"{bot.Mover.DogFight.Status}", Color.white, Color.yellow);
                     string poseInfo = $"Pose [{bot.Mover.Pose.PoseValue.LastSmoothedValue}:{bot.Mover.Pose.PoseValue.TargetValue}]";
                     string speedInfo = $"Speed [{bot.Mover.Pose.SpeedValue.LastSmoothedValue} : {bot.Mover.Pose.SpeedValue.TargetValue}]";
                     stringBuilder.AppendLine($"[{poseInfo}] [{speedInfo}]", Color.white);
+                    stringBuilder.AppendLabeledValue("NavMeshStatus", $"{bot.Transform.NavData.Status}", Color.white, Color.yellow);
+                    stringBuilder.AppendLabeledValue("TimeSinceOnNavMesh", $"{Time.time - bot.Transform.NavData.TimeLastOnNavMesh}", Color.white, Color.yellow);
 
                     if (debug.Overlay_Info_Expanded)
                     {
@@ -67,11 +87,11 @@ namespace SAIN.Layers
 
                 if (debug.Overlay_EnemyLists)
                 {
-                    var lists = bot.EnemyController.EnemyLists;
-                    var known = lists.GetEnemyList(EEnemyListType.Known);
-                    var vis = lists.GetEnemyList(EEnemyListType.Visible);
-                    var los = lists.GetEnemyList(EEnemyListType.InLineOfSight);
-                    var threats = lists.GetEnemyList(EEnemyListType.ActiveThreats);
+                    var enemyCon = bot.EnemyController;
+                    var known = enemyCon.KnownEnemies;
+                    var vis = enemyCon.VisibleEnemies;
+                    var los = enemyCon.EnemiesInLineOfSight;
+                    var threats = enemyCon.ActiveThreats;
                     stringBuilder.AppendLine($"EnemyList[bots/human]: " +
                         $"Known[{known.Bots}/{known.Humans}] " +
                         $"Visible[{vis.Bots}/{vis.Humans}] " +
@@ -143,14 +163,18 @@ namespace SAIN.Layers
 
         public static void AddMoveData(BotComponent bot, StringBuilder stringBuilder)
         {
-            var moveData = bot.Mover.PathFollower.MoveData;
-            stringBuilder.AppendLabeledValue("Move Status", $"{moveData.CurrentMoveStatus}", Color.white, Color.yellow);
-            stringBuilder.AppendLabeledValue("Move Sprint Status", $"{moveData.CurrentSprintStatus}", Color.white, Color.yellow);
-            stringBuilder.AppendLabeledValue("Move Active", $"{moveData.Active}", Color.white, Color.yellow);
-            stringBuilder.AppendLabeledValue("Move Canceling", $"{moveData.Canceling}", Color.white, Color.yellow);
-            stringBuilder.AppendLabeledValue("Move CornerCount", $"{moveData.CornerCount}", Color.white, Color.yellow);
-            stringBuilder.AppendLabeledValue("Move CurrentIndex", $"{moveData.CurrentIndex}", Color.white, Color.yellow);
-            stringBuilder.AppendLabeledValue("Move Corner Distance", $"{moveData.CurrentCornerDistanceSqr.Sqrt()}", Color.white, Color.yellow);
+            var moveData = bot.Mover.ActivePath;
+            if (moveData == null) return;
+            stringBuilder.AppendLabeledValue("Move Status", $"{moveData.Status}", Color.white, Color.yellow);
+            stringBuilder.AppendLabeledValue("Moving", $"{moveData.Moving}", Color.white, Color.yellow);
+            //stringBuilder.AppendLabeledValue("Crawling", $"{moveData.Crawling}", Color.white, Color.yellow);
+            stringBuilder.AppendLabeledValue("Running", $"{moveData.Running}", Color.white, Color.yellow);
+            stringBuilder.AppendLabeledValue("Want To Sprint : Reason", $"{moveData.WantToSprint} : {moveData.SprintReason}", Color.white, Color.yellow);
+            stringBuilder.AppendLabeledValue("Sprint Status", $"{moveData.CurrentSprintStatus}", Color.white, Color.yellow);
+            //stringBuilder.AppendLabeledValue("Move CornerCount", $"{moveData.PathCorners.Count}", Color.white, Color.yellow);
+            //stringBuilder.AppendLabeledValue("Move CurrentIndex", $"{moveData.CurrentIndex}", Color.white, Color.yellow);
+            //stringBuilder.AppendLabeledValue("Move Corner Distance", $"{moveData.CurrentCornerDistanceSqr.Sqrt()}", Color.white, Color.yellow);
+            //stringBuilder.AppendLabeledValue("Time Since Start Corner", $"{Time.time - moveData.GetCurrentCorner().TimeStarted}", Color.white, Color.yellow);
         }
 
         private static Enemy getEnemy2Show(BotComponent bot)
@@ -178,7 +202,7 @@ namespace SAIN.Layers
                 }
             }
 
-            Enemy infoToShow = mainPlayer ?? closestHuman ?? bot.Enemy;
+            Enemy infoToShow = mainPlayer ?? closestHuman ?? bot.GoalEnemy;
             return infoToShow;
         }
 
@@ -221,7 +245,7 @@ namespace SAIN.Layers
             stringBuilder.AppendLine($"EnemyData: " +
                 $"Name [{enemy.EnemyPlayer?.Profile.Nickname}] " +
                 $"RealDistance [{enemy.RealDistance}] " +
-                $"Power [{enemy.EnemyIPlayer?.AIData?.PowerOfEquipment}]");
+                $"Power [{enemy.EnemyPlayer?.AIData?.PowerOfEquipment}]");
 
             stringBuilder.AppendLine($"Visible [{enemy.IsVisible}] Seen [{enemy.Seen}]");
 
@@ -244,25 +268,23 @@ namespace SAIN.Layers
             }
             stringBuilder.AppendLine();
 
-            stringBuilder.AppendLabeledValue("Can Shoot", $"{enemy.Vision.VisionChecker.EnemyParts.CanShoot}", Color.white, Color.yellow, true);
+            stringBuilder.AppendLabeledValue("Can Shoot", $"{enemy.CanShoot}", Color.white, Color.yellow, true);
             stringBuilder.AppendLabeledValue("In Line of Sight", $"{enemy.InLineOfSight}", Color.white, Color.yellow, true);
             if (_expandedEnemyInfo)
             {
-                var parts = enemy.Vision.VisionChecker.EnemyParts.Parts.Values;
+                var parts = enemy.Vision.EnemyParts.Parts.Values;
+                int losCount = 0;
                 int visCount = 0;
+                int shootCount = 0;
                 int partCount = 0;
-                int notChecked = 0;
                 foreach (var part in parts)
                 {
-                    if (part.TimeSinceLastVisionCheck > 2f)
-                    {
-                        notChecked++;
-                        continue;
-                    }
                     partCount++;
-                    if (part.LineOfSight) visCount++;
+                    if (part.LineOfSight) losCount++;
+                    if (part.CanBeSeen) visCount++;
+                    if (part.CanShoot) shootCount++;
                 }
-                stringBuilder.AppendLabeledValue("Body Parts", $"In LOS: {visCount} : Checked: {partCount} : Not Checked: {notChecked}", Color.white, Color.yellow, true);
+                stringBuilder.AppendLabeledValue("Body Part Vision", $"[{partCount},{losCount},{visCount},{shootCount}]", Color.white, Color.yellow, true);
             }
             stringBuilder.AppendLine();
 

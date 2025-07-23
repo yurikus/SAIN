@@ -11,12 +11,11 @@ using Random = UnityEngine.Random;
 
 namespace SAIN.Layers.Combat.Solo
 {
-    internal class SearchAction : CombatAction, ISAINAction
+    internal class SearchAction(BotOwner bot) : BotAction(bot, "Search"), IBotAction
     {
         private Enemy _searchTarget => Search?.SearchTarget;
         private bool _subscribed;
         private float _nextCheckWeaponTime;
-        private float _nextUpdateSearchTime;
         private bool _haveTalked = false;
         private bool _sprintEnabled = false;
         private float _sprintTimer = 0f;
@@ -24,43 +23,29 @@ namespace SAIN.Layers.Combat.Solo
 
         public override void Start()
         {
+            base.Start();
             subscribeToBotEvents();
-            setSearchTarget(Bot.Enemy);
-            Toggle(true);
+            setSearchTarget(Bot.GoalEnemy);
         }
 
         public override void Stop()
         {
+            base.Stop();
             clearSearchTarget();
-            Toggle(false);
-            BotOwner.Mover?.MovementResume();
             _haveTalked = false;
-        }
-
-        public void Toggle(bool value)
-        {
-            ToggleAction(value);
         }
 
         public override void Update(CustomLayer.ActionData data)
         {
-            this.StartProfilingSample("Update");
             setTargetEnemy();
-            updateSearch();
-            this.EndProfilingSample();
-        }
-
-        private void updateSearch()
-        {
-            var enemy = _searchTarget;
-            if (enemy != null)
+            if (_searchTarget != null)
             {
-                if (Shoot.ShootAnyVisibleEnemies(enemy))
+                if (_searchTarget.IsVisible)
                 {
-                    Bot.Steering.SteerByPriority(enemy);
+                    Bot.Mover.DogFight.DogFightMove(true, _searchTarget);
                     return;
                 }
-                bool isBeingStealthy = enemy.Hearing.EnemyHeardFromPeace;
+                bool isBeingStealthy = _searchTarget.Hearing.EnemyHeardFromPeace;
                 if (isBeingStealthy)
                 {
                     _sprintEnabled = false;
@@ -70,26 +55,35 @@ namespace SAIN.Layers.Combat.Solo
                     checkShouldSprint();
                     talk();
                 }
+                Search.Search(_sprintEnabled, _searchTarget);
+            }
+            
+        }
 
-                steer();
-
-                if (_nextUpdateSearchTime < Time.time)
+        public override void OnSteeringTicked()
+        {
+            if (Shoot.ShootAnyVisibleEnemies(_searchTarget))
+            {
+                Bot.Steering.SteerByPriority(_searchTarget, false);
+                return;
+            }
+            if (_searchTarget != null)
+            {
+                bool isBeingStealthy = _searchTarget.Hearing.EnemyHeardFromPeace;
+                if (isBeingStealthy)
                 {
-                    _nextUpdateSearchTime = Time.time + 0.1f;
-                    Search.Search(_sprintEnabled, enemy);
+                    _sprintEnabled = false;
                 }
 
-                if (!_sprintEnabled)
+                if (!isBeingStealthy &&
+                    !Bot.Suppression.TrySuppressAnyEnemy(_searchTarget, KnownEnemies))
                 {
-                    if (!isBeingStealthy)
-                    {
-                        if (Bot.Decision.SelfActionDecisions.AmmoRatio > 0.5f)
-                            Bot.Suppression.TrySuppressEnemy(enemy);
-                        else
-                            Bot.Suppression.ResetSuppressing();
-
-                        checkWeapon();
-                    }
+                    checkWeapon();
+                    Bot.Steering.LookToLastKnownEnemyPosition(_searchTarget);
+                }
+                else
+                {
+                    Bot.Steering.SteerByPriority(_searchTarget, false);
                 }
             }
         }
@@ -126,14 +120,14 @@ namespace SAIN.Layers.Combat.Solo
             Enemy searchTarget = _searchTarget;
             if (searchTarget != null &&
                 (!searchTarget.EnemyKnown ||
-                !searchTarget.Person.Active ||
+                !Enemy.IsEnemyActive(searchTarget) ||
                 !searchTarget.CheckValid()))
             {
                 clearSearchTarget();
             }
             if (_searchTarget == null)
             {
-                var activeEnemy = Bot.Enemy;
+                var activeEnemy = Bot.GoalEnemy;
                 if (activeEnemy == null) return;
                 setSearchTarget(activeEnemy);
             }
@@ -142,12 +136,12 @@ namespace SAIN.Layers.Combat.Solo
         private void setSearchTarget(Enemy enemy)
         {
             Search.ToggleSearch(true, enemy);
-            _nextUpdateSearchTime = 0f;
         }
 
         private void talk()
         {
-            if (Search.FinalDestination == null)
+            EnemyPlace targetPlace = Search.PathFinder.TargetPlace;
+            if (targetPlace == null)
             {
                 return;
             }
@@ -155,7 +149,7 @@ namespace SAIN.Layers.Combat.Solo
             // Scavs will speak out and be more vocal
             if (!_haveTalked &&
                 Bot.Info.Profile.IsScav &&
-                (BotOwner.Position - Search.FinalDestination.Value).sqrMagnitude < 50f * 50f)
+                targetPlace.DistanceToBot < 50f)
             {
                 _haveTalked = true;
                 if (EFTMath.RandomBool(40))
@@ -183,7 +177,7 @@ namespace SAIN.Layers.Combat.Solo
         private void checkShouldSprint()
         {
             //  || Search.CurrentState == ESearchMove.MoveToDangerPoint
-            if (Search.CurrentState == ESearchMove.MoveToEndPeek || Search.CurrentState == ESearchMove.Wait)
+            if (Search.CurrentState == ESearchMove.Wait)
             {
                 _sprintEnabled = false;
                 return;
@@ -232,14 +226,6 @@ namespace SAIN.Layers.Combat.Solo
             }
         }
 
-        private void steer()
-        {
-            if (!Bot.Steering.SteerByPriority(_searchTarget, false))
-            {
-                Bot.Steering.LookToLastKnownEnemyPosition(_searchTarget);
-            }
-        }
-
         private void subscribeToBotEvents()
         {
             if (!_subscribed)
@@ -250,10 +236,6 @@ namespace SAIN.Layers.Combat.Solo
             }
         }
 
-        public SearchAction(BotOwner bot) : base(bot, "Search")
-        {
-        }
-        
         public override void BuildDebugText(StringBuilder stringBuilder)
         {
             stringBuilder.AppendLine($"Search Target {_searchTarget?.EnemyName}");

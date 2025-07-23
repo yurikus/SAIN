@@ -1,7 +1,9 @@
 ﻿using EFT;
 using SAIN.Components;
+using SAIN.Components.PlayerComponentSpace;
 using SAIN.Models.Enums;
 using SAIN.SAINComponent.Classes.EnemyClasses;
+using System;
 using UnityEngine;
 
 namespace SAIN.SAINComponent.Classes.Mover
@@ -17,32 +19,33 @@ namespace SAIN.SAINComponent.Classes.Mover
         }
 
         public ESteerPriority CurrentSteerPriority => _steerPriorityClass.CurrentSteerPriority;
+
         public ESteerPriority LastSteerPriority => _steerPriorityClass.LastSteerPriority;
+
         public EEnemySteerDir EnemySteerDir { get; private set; }
 
         public Vector3 WeaponRootOffset {
             get
             {
-                // Lower the position slightly to avoid having bots accidently aim for your head
-                return new Vector3(0, BotOwner.WeaponRoot.position.y - Bot.Position.y - 0.1f, 0);
+                return Bot.Transform.WeaponRoot - Bot.Position;
             }
         }
 
         public bool SteerByPriority(Enemy enemy = null, bool lookRandom = true, bool ignoreRunningPath = false)
         {
-            enemy ??= Bot.CurrentTarget.CurrentTargetEnemy;
+            enemy ??= Bot.GoalEnemy;
 
-            switch (_steerPriorityClass.GetCurrentSteerPriority(lookRandom, ignoreRunningPath))
+            switch (_steerPriorityClass.GetCurrentSteerPriority(lookRandom, ignoreRunningPath, enemy))
             {
                 case ESteerPriority.RunningPath:
                     return true;
 
                 case ESteerPriority.Aiming:
-                    LookToPoint(Bot.Aim.EndTargetPoint());
+                    //LookToPoint(Bot.Aim.EndTargetPoint());
                     return true;
 
                 case ESteerPriority.ManualShooting:
-                    LookToPoint(Bot.ManualShoot.ShootPosition + Bot.Info.WeaponInfo.Recoil.CurrentRecoilOffset);
+                    LookToPoint(Bot.ManualShoot.ShootPosition);
                     return true;
 
                 case ESteerPriority.EnemyVisible:
@@ -69,10 +72,6 @@ namespace SAIN.SAINComponent.Classes.Mover
                     HeardSoundSteering.LookToHeardPosition();
                     return true;
 
-                case ESteerPriority.Sprinting:
-                    //LookToMovingDirection();
-                    return true;
-
                 case ESteerPriority.RandomLook:
                     LookToRandomPosition();
                     return true;
@@ -94,43 +93,35 @@ namespace SAIN.SAINComponent.Classes.Mover
 
         public bool LookToMovingDirection(bool sprint = false)
         {
-            var pathFollower = Bot.Mover.PathFollower;
+            var pathFollower = Bot.Mover;
             if (pathFollower.Moving)
             {
-                LookToPoint(pathFollower.MoveData.CurrentCorner.Position);
+                LookToFloorPoint(pathFollower.ActivePath.GetCurrentCorner().Position);
                 return true;
             }
             if (BotOwner?.Mover?.HasPathAndNoComplete == true)
             {
-                Vector3 CurrentCorner = BotOwner.Mover.CurrentCornerPoint;
-                Vector3 WeaponRoot = BotOwner.WeaponRoot.position;
-                Vector3 Dir = CurrentCorner + WeaponRootOffset - WeaponRoot;
-                if (Dir.sqrMagnitude > 0.25f * 0.25f)
-                {
-                    BotOwner.Steering?.LookToDirection(Dir);
-                    return true;
-                }
+                LookToFloorPoint(BotOwner.Mover.CurrentCornerPoint);
+                return true;
             }
             return false;
         }
-
+        
+        /// <summary>
+        /// Look Directly at point
+        /// </summary>
         public void LookToPoint(Vector3 point)
         {
-            Vector3 direction = point - BotOwner.WeaponRoot.position;
-            if (direction.sqrMagnitude < 1f)
-            {
-                direction = direction.normalized;
-            }
-            LookToDirection(direction, false);
+            Vector3 direction = point - Bot.Transform.WeaponRoot;
+            _targetLookDirection = direction.normalized;
         }
 
-        public void LookToDirection(Vector3 direction, bool flat = false)
+        /// <summary>
+        /// Adds the bots current height to the input position
+        /// </summary>
+        public void LookToFloorPoint(Vector3 point)
         {
-            if (flat)
-            {
-                direction.y = 0;
-            }
-            BotOwner.Steering.LookToDirection(direction, float.MaxValue);
+            LookToPoint(point + WeaponRootOffset);
         }
 
         public void LookToEnemy(Enemy enemy)
@@ -200,19 +191,22 @@ namespace SAIN.SAINComponent.Classes.Mover
 
         private void LookToUnderFirePos()
         {
+            if (LookToLastKnownEnemyPosition(Bot.Memory.LastUnderFireEnemy))
+            {
+                return;
+            }
             LookToPoint(Bot.Memory.UnderFireFromPosition + WeaponRootOffset);
         }
 
         private void LookToLastHitPos()
         {
             var enemyWhoShotMe = _steerPriorityClass.EnemyWhoLastShotMe;
+            if (LookToLastKnownEnemyPosition(enemyWhoShotMe))
+            {
+                return;
+            }
             if (enemyWhoShotMe != null)
             {
-                if (FindLastKnownTarget(enemyWhoShotMe, out Vector3 Result))
-                {
-                    LookToPoint(Result);
-                    return;
-                }
                 var lastShotPos = enemyWhoShotMe.Status.LastShotPosition;
                 if (lastShotPos != null)
                 {
@@ -222,6 +216,23 @@ namespace SAIN.SAINComponent.Classes.Mover
             }
             LookToRandomPosition();
         }
+
+        internal bool IsLookingAtPoint(Vector3 point, out float dotResult, float dotProductThreshold = 0.66f)
+        {
+            Vector3 lookDirection = Bot.PlayerComponent.CharacterController.CurrentControlLookDirection;
+            Vector3 pointDirection = point - Bot.Transform.WeaponData.WeaponRoot;
+            dotResult = Vector3.Dot(lookDirection, pointDirection.normalized);
+            return dotResult >= dotProductThreshold;
+        }
+
+        internal void TickPlayerSteering()
+        {
+            PlayerComponent.CharacterController.SetTargetLookDirection(_targetLookDirection, BotOwner, Bot);
+            BotOwner.Steering.LookToDirection(_targetLookDirection);
+            BotOwner.Steering._lookDirection = _targetLookDirection;
+        }
+
+        private Vector3 _targetLookDirection = Vector3.forward;
 
         public HeardSoundSteeringClass HeardSoundSteering { get; }
         private readonly RandomLookClass _randomLook;

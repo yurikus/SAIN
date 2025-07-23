@@ -3,14 +3,11 @@
     public enum EBotSprintStatus
     {
         None,
-        Running,
-        Turning,
-        ShortCorner,
-        NoStamina,
-        InteractingWithDoor,
-        ArrivingAtDestination,
         CantSprint,
-        LookAtEnemyNoSprint,
         Canceling,
+        Pausing,
+        Turning,
+        NoStamina,
+        Running,
     }
 }

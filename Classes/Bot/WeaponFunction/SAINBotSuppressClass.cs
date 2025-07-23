@@ -30,7 +30,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 
         public override void Init()
         {
-            Bot.EnemyController.Events.OnEnemyRemoved += clearLastSuppEnemy;
+            Bot.EnemyController.Events.OnEnemyRemoved += EnemyRemoved;
             base.Init();
         }
 
@@ -44,7 +44,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
                 {
                     ResetSuppressing();
                 }
-                else if (!Bot.HasEnemy || Bot.Enemy != EnemyBeingSuppressed)
+                else if (!Bot.HasEnemy)
                 {
                     ResetSuppressing();
                 }
@@ -58,14 +58,24 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 
         public override void Dispose()
         {
-            Bot.EnemyController.Events.OnEnemyRemoved -= clearLastSuppEnemy;
+            Bot.EnemyController.Events.OnEnemyRemoved -= EnemyRemoved;
             base.Dispose();
         }
 
         private Enemy EnemyBeingSuppressed;
 
-        public bool TrySuppressAnyEnemy(Enemy priorityEnemy, EnemyList knownEnemies, float minimumAmmoRatio = 0.33f, int minimumBullets = 4)
+        public bool TrySuppressAnyEnemy(Enemy priorityEnemy, EnemyList knownEnemies, float minimumAmmoRatio = 0.33f, int minimumBullets = 2, bool withBehaviorChecks = true)
         {
+            if (Bot.Decision.CurrentSelfDecision == ESelfActionType.Reload)
+            {
+                return false;
+            }
+            if (Bot.Mover.Running && 
+                (Bot.Mover.ActivePath.CurrentSprintStatus == Mover.EBotSprintStatus.Running || 
+                Bot.Mover.ActivePath.CurrentSprintStatus == Mover.EBotSprintStatus.Turning))
+            {
+                return false;
+            }
             if (SuppressingTarget && _suppressTime > Time.time)
             {
                 return true;
@@ -81,14 +91,14 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             }
             if (ratio >= minimumAmmoRatio && currentAmmo >= minimumBullets)
             {
-                if (TrySuppressEnemy(priorityEnemy))
+                if (TrySuppressEnemy(priorityEnemy, withBehaviorChecks))
                 {
                     return true;
                 }
                 knownEnemies.SortBy(EnemyList.EBotListSortType.VisiblePathPointDistanceToEnemy);
                 foreach (Enemy enemy in knownEnemies)
                 {
-                    if (TrySuppressEnemy(enemy))
+                    if (TrySuppressEnemy(enemy, withBehaviorChecks))
                     {
                         return true;
                     }
@@ -98,21 +108,42 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             return false;
         }
 
-        public bool TrySuppressEnemy(Enemy Enemy)
+        public static float TimeSinceSeenToSuppress => GlobalSettingsClass.Instance.Mind.TimeSinceShotToSuppress;
+        public static float TimeSinceShotAtToSuppress => GlobalSettingsClass.Instance.Mind.TimeSinceShotToSuppress;
+        public static float TimeSinceShotToSuppress => GlobalSettingsClass.Instance.Mind.TimeSinceShotToSuppress;
+
+        public bool TrySuppressEnemy(Enemy Enemy, bool withBehaviorChecks = true)
         {
-            if (Enemy != null && !Enemy.IsZombie && !Enemy.IsVisible && (
-                (Enemy.Seen && (Enemy.TimeSinceSeen < 6 || Enemy.Status.HeardRecently)) ||
-                Enemy.Status.ShotAtMeRecently ||
-                Enemy.Status.ShotByEnemyRecently
-                ))
+            if (Enemy != null && !Enemy.IsZombie && !Enemy.IsVisible)
             {
+                if (withBehaviorChecks && !CanSuppressEnemy(Enemy))
+                {
+                    return false;
+                }
                 Vector3? suppressTarget = Enemy.SuppressionTarget;
                 if (suppressTarget != null)
                 {
                     return Bot.Suppression.SuppressPosition(suppressTarget.Value, Enemy);
                 }
             }
-            //ResetSuppressing();
+            return false;
+        }
+
+        private bool CanSuppressEnemy(Enemy Enemy)
+        {
+            if (Enemy.Seen && Enemy.TimeSinceSeen <= TimeSinceSeenToSuppress)
+            {
+                return true;
+            }
+            var status = Enemy.Status;
+            if (status.ShotAtMe && Time.time - status.TimeLastShotAtMe <= TimeSinceShotAtToSuppress)
+            {
+                return true;
+            }
+            if (status.ShotMe && Time.time - status.TimeLastShotMe <= TimeSinceShotToSuppress)
+            {
+                return true;
+            }
             return false;
         }
 
@@ -341,14 +372,11 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             return Mathf.Lerp(value, 0f, resistance);
         }
 
-        private void clearLastSuppEnemy(string profileId, Enemy enemy)
+        private void EnemyRemoved(string profileId, Enemy enemy)
         {
-            if (LastSuppressByEnemy != null && LastSuppressByEnemy.IsSame(enemy))
+            if (LastSuppressByEnemy == enemy)
             {
                 LastSuppressByEnemy = null;
-            }
-            if (EnemyBeingSuppressed != null && EnemyBeingSuppressed == enemy)
-            {
                 ResetSuppressing();
             }
         }

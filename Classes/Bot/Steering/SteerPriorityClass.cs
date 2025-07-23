@@ -1,64 +1,30 @@
 ﻿using EFT;
-using HarmonyLib;
 using SAIN.Models.Enums;
 using SAIN.SAINComponent.Classes.EnemyClasses;
-using System.Reflection;
 using UnityEngine;
-using UnityEngine.UIElements;
 
 namespace SAIN.SAINComponent.Classes.Mover
 {
-    public class SteerPriorityClass : BotSubClass<SAINSteeringClass>
+    public class SteerPriorityClass(SAINSteeringClass steering) : BotSubClass<SAINSteeringClass>(steering)
     {
         public ESteerPriority CurrentSteerPriority { get; private set; }
         public ESteerPriority LastSteerPriority { get; private set; }
-        public PlaceForCheck LastHeardSound { get; private set; }
         public Enemy EnemyWhoLastShotMe { get; private set; }
 
-        // How long a bot will look at where they last saw an enemy instead of something they hear
+        /// <summary>
+        /// How long a bot will look at where they last saw an enemy instead of something they hear
+        /// </summary>
         private readonly float Steer_TimeSinceLocationKnown_Threshold = 3f;
 
-        // How long a bot will look at where they last saw an enemy if they don't hear any other threats
+        /// <summary>
+        /// How long a bot will look at where they last saw an enemy if they don't hear any other threats
+        /// </summary>
         private readonly float Steer_TimeSinceSeen_Long = 60f;
 
-        // How far a sound can be for them to react by looking toward it.
-        private readonly float Steer_HeardSound_Dist = 50f;
-
-        // How old a sound can be, in seconds, for them to react by looking toward it.
-        private readonly float Steer_HeardSound_Age = 3f;
-
-        public AimStatus AimStatus
-        {
-            get
-            {
-                if (BotOwner.AimingManager.CurrentAiming != null && BotOwner.AimingManager.CurrentAiming is BotAimingClass aimClass)
-                {
-                    var status = aimClass.AimStatus_0;
-
-                    if (status != AimStatus.NoTarget &&
-                        Bot.Enemy?.IsVisible == false &&
-                        Bot.LastEnemy?.IsVisible == false)
-                    {
-                        return AimStatus.NoTarget;
-                    }
-                    return status;
-                }
-                else
-                {
-                    return AimStatus.NoTarget;
-                }
-            }
-
-        }
-
-        public SteerPriorityClass(SAINSteeringClass steering) : base(steering)
-        {
-        }
-
-        public ESteerPriority GetCurrentSteerPriority(bool lookRandom, bool ignoreRunningPath)
+        public ESteerPriority GetCurrentSteerPriority(bool lookRandom, bool ignoreRunningPath, Enemy enemy)
         {
             var lastPriority = CurrentSteerPriority;
-            CurrentSteerPriority = findSteerPriority(lookRandom, ignoreRunningPath);
+            CurrentSteerPriority = FindSteerPriority(lookRandom, ignoreRunningPath, enemy);
 
             if (CurrentSteerPriority != lastPriority)
                 LastSteerPriority = lastPriority;
@@ -66,23 +32,23 @@ namespace SAIN.SAINComponent.Classes.Mover
             return CurrentSteerPriority;
         }
 
-        private ESteerPriority findSteerPriority(bool lookRandom, bool ignoreRunningPath)
+        private ESteerPriority FindSteerPriority(bool lookRandom, bool ignoreRunningPath, Enemy enemy)
         {
-            ESteerPriority result = strickChecks(ignoreRunningPath);
+            ESteerPriority result = StrickChecks(ignoreRunningPath, enemy);
 
             if (result != ESteerPriority.None)
             {
                 return result;
             }
 
-            result = reactiveSteering();
+            result = ReactiveSteering();
 
             if (result != ESteerPriority.None)
             {
                 return result;
             }
 
-            result = senseSteering();
+            result = SenseSteering();
 
             if (result != ESteerPriority.None)
             {
@@ -96,30 +62,27 @@ namespace SAIN.SAINComponent.Classes.Mover
             return ESteerPriority.None;
         }
 
-        private ESteerPriority strickChecks(bool ignoreRunningPath)
+        private ESteerPriority StrickChecks(bool ignoreRunningPath, Enemy enemy)
         {
-            if (!ignoreRunningPath && Bot.Mover.PathFollower.Running)
-                return ESteerPriority.RunningPath;
+            //if (!ignoreRunningPath && Bot.Mover.Running)
+            //    return ESteerPriority.RunningPath;
 
-            if (Player.IsSprintEnabled)
-                return ESteerPriority.Sprinting;
-
-            if (lookToAimTarget())
+            if (LookToAimTarget(enemy))
                 return ESteerPriority.Aiming;
 
             if (Bot.ManualShoot.Reason != EShootReason.None
                 && Bot.ManualShoot.ShootPosition != Vector3.zero)
                 return ESteerPriority.ManualShooting;
 
-            if (enemyVisible())
+            if (EnemyVisible(enemy))
                 return ESteerPriority.EnemyVisible;
 
             return ESteerPriority.None;
         }
 
-        private ESteerPriority reactiveSteering()
+        private ESteerPriority ReactiveSteering()
         {
-            if (enemyShotMe())
+            if (EnemyShotMe())
             {
                 return ESteerPriority.LastHit;
             }
@@ -131,14 +94,14 @@ namespace SAIN.SAINComponent.Classes.Mover
             return ESteerPriority.None;
         }
 
-        private ESteerPriority senseSteering()
+        private ESteerPriority SenseSteering()
         {
-            EnemyPlace lastKnownPlace = Bot.Enemy?.KnownPlaces?.LastKnownPlace;
+            EnemyPlace lastKnownPlace = Bot.GoalEnemy?.KnownPlaces?.LastKnownPlace;
 
             if (lastKnownPlace != null && lastKnownPlace.TimeSincePositionUpdated < Steer_TimeSinceLocationKnown_Threshold)
                 return ESteerPriority.EnemyLastKnown;
 
-            if (heardThreat())
+            if (HeardThreat())
                 return ESteerPriority.HeardThreat;
 
             if (lastKnownPlace != null && lastKnownPlace.TimeSincePositionUpdated < Steer_TimeSinceSeen_Long)
@@ -147,7 +110,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             return ESteerPriority.None;
         }
 
-        private bool heardThreat()
+        private bool HeardThreat()
         {
             if (BaseClass.HeardSoundSteering.LastHeardVisibleDanger?.ShallLook == true)
             {
@@ -164,26 +127,7 @@ namespace SAIN.SAINComponent.Classes.Mover
             return false;
         }
 
-        private bool heardThreat(out PlaceForCheck placeForCheck)
-        {
-            placeForCheck = BotOwner.BotsGroup.YoungestFastPlace(BotOwner, Steer_HeardSound_Dist, Steer_HeardSound_Age);
-            if (placeForCheck != null)
-            {
-                Enemy enemy = Bot.Enemy;
-                if (enemy == null)
-                {
-                    return true;
-                }
-                if (Bot.Squad.SquadInfo?.PlayerPlaceChecks.TryGetValue(enemy.EnemyProfileId, out PlaceForCheck enemyPlace) == true &&
-                    enemyPlace != placeForCheck)
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        private bool enemyShotMe()
+        private bool EnemyShotMe()
         {
             float timeSinceShot = Bot.Medical.TimeSinceShot;
             if (timeSinceShot > 3f || timeSinceShot < 0.2f)
@@ -195,7 +139,6 @@ namespace SAIN.SAINComponent.Classes.Mover
             Enemy enemy = Bot.Medical.HitByEnemy.EnemyWhoLastShotMe;
             if (enemy != null &&
                 enemy.CheckValid() &&
-                enemy.EnemyPerson.Active &&
                 !enemy.IsCurrentEnemy)
             {
                 EnemyWhoLastShotMe = enemy;
@@ -205,24 +148,18 @@ namespace SAIN.SAINComponent.Classes.Mover
             return false;
         }
 
-        private bool lookToAimTarget()
+        private bool LookToAimTarget(Enemy enemy)
         {
-            if (Bot.Aim.AimStatus == AimStatus.NoTarget)
-            {
-                return false;
-            }
-            return canSeeAndShoot(Bot.Enemy) || canSeeAndShoot(Bot.LastEnemy) || canSeeAndShoot(Bot.Shoot.LastShotEnemy);
+            return Bot.Aim.AimStatus != AimStatus.NoTarget && (CanSeeAndShoot(enemy) || CanSeeAndShoot(Bot.Shoot.LastShotEnemy));
         }
 
-        private bool canSeeAndShoot(Enemy enemy)
+        private static bool CanSeeAndShoot(Enemy enemy)
         {
             return enemy != null && enemy.IsVisible && enemy.CanShoot;
         }
 
-        private bool enemyVisible()
+        private static bool EnemyVisible(Enemy enemy)
         {
-            Enemy enemy = Bot.Enemy;
-
             if (enemy != null)
             {
                 if (enemy.IsVisible)

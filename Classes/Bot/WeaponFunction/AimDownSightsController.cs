@@ -9,6 +9,8 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 {
     public class AimDownSightsController : BotComponentClassBase
     {
+        private const float ADS_UPDATE_COOLDOWN = 0.2f;
+
         public AimDownSightsController(BotComponent sain) : base(sain)
         {
             TickRequirement = ESAINTickState.OnlyBotInCombat;
@@ -16,12 +18,19 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 
         public override void ManualUpdate()
         {
+            if (Bot.Mover.Running)
+            {
+                AimingDownSights = false;
+            }
             SetADS(AimingDownSights);
             base.ManualUpdate();
         }
 
         public void UpdateADSstatus(Enemy Enemy)
         {
+            if (_timeLastCheckedStatus + 0.1f > Time.time)
+                return;
+
             // If a bot is sneaky, don't change ADS if their enemy is close to avoid alerting them.
             if (Bot?.Info?.PersonalitySettings?.Search?.Sneaky == true &&
                 Enemy != null &&
@@ -31,8 +40,15 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
                 return;
             }
 
+            bool wasAiming = AimingDownSights;
             AimingDownSights = ShallAimDownSights(Enemy?.KnownPlaces.LastKnownPosition, Enemy);
+            if (AimingDownSights != wasAiming)
+            {
+                _timeLastCheckedStatus = Time.time;
+            }
         }
+
+        private float _timeLastCheckedStatus;
 
         public bool AimingDownSights { get; private set; }
 
@@ -50,33 +66,37 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
                 case EAimDownSightsStatus.EnemyHeardRecent:
                 case EAimDownSightsStatus.EnemySeenRecent:
                 case EAimDownSightsStatus.EnemyVisible:
-                    result = enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 10f : 15f);
-                    break;
-
                 case EAimDownSightsStatus.DogFight:
-                    result = Bot.Mover.DogFight.Status == Mover.EDogFightStatus.Shooting;
+                case EAimDownSightsStatus.MovingToCover:
+                    result = enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 5f : 10f);
                     break;
+                    
+                //case EAimDownSightsStatus.DogFight:
+                //    result = Bot.Mover.DogFight.Status == Mover.EDogFightStatus.Shooting;
+                //    break;
 
                 case EAimDownSightsStatus.None:
                 case EAimDownSightsStatus.Sprinting:
-                case EAimDownSightsStatus.MovingToCover:
                     result = false;
                     break;
 
                 case EAimDownSightsStatus.HoldInCover:
-                    result = timeSinceChangeDecision > 3f && 
-                        (EFTMath.RandomBool(60) || enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 10f : 15f));
+                    result = timeSinceChangeDecision > 3f &&
+                        (EFTMath.RandomBool(60) || enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 5f : 10f));
                     break;
 
                 case EAimDownSightsStatus.StandAndShoot:
-                    result = enemy != null && enemy.RealDistance > (AimingDownSights ? 10f : 15f);
+                case EAimDownSightsStatus.Suppressing:
+                    //result = enemy != null && enemy.RealDistance > (AimingDownSights ? 10f : 15f);
+                    result = true;
                     break;
 
-                case EAimDownSightsStatus.Suppressing:
-                    result = enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 10f : 15f);
-                    break;
+                //case EAimDownSightsStatus.Suppressing:
+                //    result = enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 10f : 15f);
+                //    break;
 
                 default:
+                    result = enemy != null && enemy.KnownPlaces.BotDistanceFromLastKnown > (AimingDownSights ? 5f : 10f);
                     break;
             }
 
@@ -87,29 +107,35 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
 
         public void SetADS(bool value)
         {
-            if (BotOwner.AimingManager.CurrentAiming is BotAimingClass aim)
+            if (Time.time - _timeLastADSUpdate < ADS_UPDATE_COOLDOWN)
             {
-                aim.HardAim = value;
+                return; // Avoid rapid toggling of ADS
             }
-            AimingDownSights = value; 
+            if (BotOwner.AimingManager.CurrentAiming is BotAimingClass aimingClass)
+            {
+                aimingClass.HardAim = value;
+            }
+            var shootController = BotOwner.WeaponManager.ShootController;
+            if (shootController != null && shootController.IsAiming != value)
+            {
+                shootController.SetAim(value);
+                _timeLastADSUpdate = Time.time;
+            }
+            AimingDownSights = value;
         }
 
-        public BotAimingClass BotAimingClass
-        {
-            get
-            {
-                return BotOwner.AimingManager.CurrentAiming as BotAimingClass;
-            }
-        }
+        private float _timeLastADSUpdate;
 
         public EAimDownSightsStatus CurrentADSstatus { get; private set; }
         public EAimDownSightsStatus LastADSstatus { get; private set; }
 
         public EAimDownSightsStatus GetADSStatus(Vector3 targetPosition, Enemy enemy)
         {
-            float sqrMagToTarget = (targetPosition - Bot.Position).sqrMagnitude;
-
-            if (Bot.Player.IsSprintEnabled || Bot.Mover.PathFollower.Running)
+            if (Bot.Mover.ActivePath?.Status == Mover.EBotMoveStatus.DoorInteraction)
+            {
+                return EAimDownSightsStatus.None;
+            }
+            if (Bot.Player.IsSprintEnabled || Bot.Mover.Running)
             {
                 return EAimDownSightsStatus.Sprinting;
             }
@@ -123,8 +149,7 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
             if (enemy != null)
             {
                 if (enemy.CanShoot &&
-                    enemy.IsVisible &&
-                    enemy.RealDistance > 50f)
+                    enemy.IsVisible)
                 {
                     return EAimDownSightsStatus.EnemyVisible;
                 }
@@ -144,27 +169,13 @@ namespace SAIN.SAINComponent.Classes.WeaponFunction
                 return EAimDownSightsStatus.Suppressing;
             }
 
-            switch (currentDecision)
-            {
-                case ECombatDecision.RunToCover:
-                case ECombatDecision.MoveToCover:
-                    return EAimDownSightsStatus.MovingToCover;
-
-                case ECombatDecision.HoldInCover:
-                    return EAimDownSightsStatus.HoldInCover;
-
-                case ECombatDecision.StandAndShoot:
-                    return EAimDownSightsStatus.StandAndShoot;
-
-                case ECombatDecision.DogFight:
-                    return EAimDownSightsStatus.DogFight;
-
-                case ECombatDecision.Search:
-                    return Bot.Search.CurrentState != ESearchMove.DirectMove ? EAimDownSightsStatus.SearchPeekWait : EAimDownSightsStatus.None;
-
-                default:
-                    return EAimDownSightsStatus.None;
-            }
+            return currentDecision switch {
+                ECombatDecision.SeekCover => Bot.Cover.CoverInUse == null ? EAimDownSightsStatus.MovingToCover : EAimDownSightsStatus.HoldInCover,
+                ECombatDecision.StandAndShoot => EAimDownSightsStatus.StandAndShoot,
+                ECombatDecision.DogFight => EAimDownSightsStatus.DogFight,
+                ECombatDecision.Search => Bot.Search.CurrentState != ESearchMove.DirectMove ? EAimDownSightsStatus.SearchPeekWait : EAimDownSightsStatus.None,
+                _ => EAimDownSightsStatus.None,
+            };
         }
 
         public enum EAimDownSightsStatus

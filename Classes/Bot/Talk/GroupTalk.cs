@@ -11,13 +11,16 @@ namespace SAIN.SAINComponent.Classes.Talk
 {
     public class GroupTalk : BotBase
     {
+        public float RANDOM_TALK_INTERVAL_MIN = 30f;
+        public float RANDOM_TALK_INTERVAL_MAX = 120f;
+        public float FRIEND_DISTANCE_INTERVAL = 1f;
+
         public GroupTalk(BotComponent bot) : base(bot)
         {
             _nextRandomTalkTime = Time.time + 15f;
         }
 
-        public bool FriendIsClose
-        {
+        public bool FriendIsClose {
             get
             {
                 if (Player == null)
@@ -29,7 +32,7 @@ namespace SAIN.SAINComponent.Classes.Talk
                     return _friendIsClose;
                 }
 
-                _nextCheckFriendsTime = Time.time + 1f;
+                _nextCheckFriendsTime = Time.time + FRIEND_DISTANCE_INTERVAL;
                 updateFriendClose();
                 return _friendIsClose;
             }
@@ -75,19 +78,20 @@ namespace SAIN.SAINComponent.Classes.Talk
                     {
                         return;
                     }
-                    if (CheckEnemyContact())
+                    Enemy botEnemy = Bot.GoalEnemy;
+                    if (CheckEnemyContact(botEnemy))
                     {
                         return;
                     }
-                    if (TalkEnemyLocation())
+                    if (TalkEnemyLocation(botEnemy))
                     {
                         return;
                     }
-                    if (ShallReportLostVisual())
+                    if (ShallReportLostVisual(botEnemy))
                     {
                         return;
                     }
-                    if (ShallReportNeedHelp())
+                    if (ShallReportNeedHelp(botEnemy))
                     {
                         return;
                     }
@@ -102,15 +106,16 @@ namespace SAIN.SAINComponent.Classes.Talk
                 BotOwner.Memory.IsPeace &&
                 Bot.Talk.EnemyTalk.ShallBeChatty())
             {
-                float delay = UnityEngine.Random.Range(60, 240f);
+                float delay = UnityEngine.Random.Range(RANDOM_TALK_INTERVAL_MIN, RANDOM_TALK_INTERVAL_MAX);
                 _nextRandomTalkTime = Time.time + delay;
                 Bot.Talk.Say(EPhraseTrigger.MumblePhrase, null);
             }
         }
 
+
         private float _nextRandomTalkTime;
 
-        private void OnDecisionMade(ECombatDecision solo, ESquadDecision squad, ESelfDecision self, BotComponent me)
+        private void OnDecisionMade(ECombatDecision solo, ESquadDecision squad, ESelfActionType self, Enemy enemy, BotComponent me)
         {
             if (!Bot.Talk.CanTalk)
             {
@@ -131,13 +136,13 @@ namespace SAIN.SAINComponent.Classes.Talk
             {
                 return;
             }
-            if (TalkSoloDecision(solo))
+            if (TalkSoloDecision(solo, enemy))
             {
                 return;
             }
         }
 
-        private void OnMemberMadeDecision(ECombatDecision solo, ESquadDecision squad, ESelfDecision self, BotComponent member)
+        private void OnMemberMadeDecision(ECombatDecision solo, ESquadDecision squad, ESelfActionType self, string enemyProfileId, BotComponent member)
         {
             if (!Bot.Squad.IAmLeader)
             {
@@ -166,10 +171,13 @@ namespace SAIN.SAINComponent.Classes.Talk
             {
                 case ECombatDecision.Retreat:
                 case ECombatDecision.RunAway:
-                case ECombatDecision.RunToCover:
-                    gesture = EInteraction.ComeWithMeGesture;
-                    commandTrigger = EFTMath.RandomBool() ? EPhraseTrigger.GetInCover : EPhraseTrigger.GetBack;
-                    memberTrigger = EPhraseTrigger.Roger;
+                case ECombatDecision.SeekCover:
+                    if (member.Cover.CoverInUse == null)
+                    {
+                        gesture = EInteraction.ComeWithMeGesture;
+                        commandTrigger = EFTMath.RandomBool() ? EPhraseTrigger.GetInCover : EPhraseTrigger.GetBack;
+                        memberTrigger = EPhraseTrigger.Roger;
+                    }
                     break;
 
                 case ECombatDecision.RushEnemy:
@@ -211,7 +219,7 @@ namespace SAIN.SAINComponent.Classes.Talk
             if (commandTrigger != EPhraseTrigger.PhraseNone &&
                 Bot.Talk.GroupSay(commandTrigger, ETagStatus.Combat, false, 66f))
             {
-                bool shallGesture = gesture != EInteraction.None && Bot.Squad.VisibleMembers.Count > 0 && Bot.Enemy?.IsVisible == false;
+                bool shallGesture = gesture != EInteraction.None && Bot.Squad.VisibleMembers.Count > 0 && Bot.GoalEnemy?.IsVisible == false;
                 if (shallGesture)
                     Player.HandsController.ShowGesture(gesture);
 
@@ -219,11 +227,11 @@ namespace SAIN.SAINComponent.Classes.Talk
             }
         }
 
-        private bool TalkSelfDecision(ESelfDecision self)
+        private bool TalkSelfDecision(ESelfActionType self)
         {
             switch (self)
             {
-                case ESelfDecision.Reload:
+                case ESelfActionType.Reload:
                     if (_nextReportReloadTime < Time.time &&
                         Bot.Talk.GroupSay(reloadPhrases.PickRandom(), null, false, _reportReloadingChance))
                     {
@@ -232,9 +240,9 @@ namespace SAIN.SAINComponent.Classes.Talk
                     }
                     break;
 
-                case ESelfDecision.FirstAid:
-                case ESelfDecision.Stims:
-                case ESelfDecision.Surgery:
+                case ESelfActionType.FirstAid:
+                case ESelfActionType.Stims:
+                case ESelfActionType.Surgery:
                     if (Bot.Talk.GroupSay(EPhraseTrigger.CoverMe, null, false))
                     {
                         return true;
@@ -246,16 +254,19 @@ namespace SAIN.SAINComponent.Classes.Talk
             return false;
         }
 
-        private bool TalkSoloDecision(ECombatDecision solo)
+        private bool TalkSoloDecision(ECombatDecision solo, Enemy enemy)
         {
+            if (enemy == null)
+            {
+                return false;
+            }
             switch (solo)
             {
                 case ECombatDecision.Retreat:
-                case ECombatDecision.RunToCover:
+                case ECombatDecision.SeekCover:
                 case ECombatDecision.RunAway:
-                    if (_nextCheckTalkRetreatTime < Time.time
-                        && Bot.HasEnemy
-                        && (Bot.Enemy.IsVisible == true || Bot.Enemy.InLineOfSight) &&
+                    if (_nextCheckTalkRetreatTime < Time.time && 
+                        (enemy.IsVisible || enemy.InLineOfSight) && 
                         Bot.Talk.GroupSay(_talkRetreatTrigger, _talkRetreatMask, _talkRetreatGroupDelay, _talkRetreatChance))
                     {
                         _nextCheckTalkRetreatTime = Time.time + _talkRetreatFreq;
@@ -301,10 +312,13 @@ namespace SAIN.SAINComponent.Classes.Talk
 
             switch (solo)
             {
-                case ECombatDecision.HoldInCover:
-                    gesture = EInteraction.HoldGesture;
-                    commandTrigger = EPhraseTrigger.HoldPosition;
-                    trigger = EPhraseTrigger.Roger;
+                case ECombatDecision.SeekCover:
+                    if (Bot.Cover.CoverInUse != null)
+                    {
+                        gesture = EInteraction.HoldGesture;
+                        commandTrigger = EPhraseTrigger.HoldPosition;
+                        trigger = EPhraseTrigger.Roger;
+                    }
                     break;
 
                 case ECombatDecision.Retreat:
@@ -328,9 +342,8 @@ namespace SAIN.SAINComponent.Classes.Talk
             return false;
         }
 
-        private bool ShallReportLostVisual()
+        private bool ShallReportLostVisual(Enemy enemy)
         {
-            var enemy = Bot.Enemy;
             if (enemy != null && enemy.Vision.ShallReportLostVisual)
             {
                 enemy.Vision.ShallReportLostVisual = false;
@@ -473,9 +486,8 @@ namespace SAIN.SAINComponent.Classes.Talk
             }
         }
 
-        private bool CheckEnemyContact()
+        private bool CheckEnemyContact(Enemy enemy)
         {
-            Enemy enemy = Bot.Enemy;
             if (FriendIsClose
                 && enemy != null)
             {
@@ -527,10 +539,10 @@ namespace SAIN.SAINComponent.Classes.Talk
                 Bot.Talk.TalkAfterDelay(EPhraseTrigger.EnemyDown, null, randomTime);
 
                 var leader = Bot.Squad.SquadInfo?.LeaderComponent;
-                if (leader?.Person?.IPlayer != null
+                if (leader?.Player != null
                     && !Bot.Squad.IAmLeader
                     && EFTMath.RandomBool(_reportEnemyKilledSquadLeadChance)
-                    && PersonIsClose(leader.Person.IPlayer))
+                    && PersonIsClose(leader.Player))
                 {
                     leader.Talk.TalkAfterDelay(EPhraseTrigger.GoodWork, null, randomTime + 0.75f);
                 }
@@ -539,24 +551,23 @@ namespace SAIN.SAINComponent.Classes.Talk
 
         private bool PersonIsClose(IPlayer player)
         {
-            return player != null && BotOwner != null && (player.Position - BotOwner.Position).magnitude < 30f;
+            return player != null && BotOwner != null && (player.Position - BotOwner.Position).sqrMagnitude < 30f * 30f;
         }
 
         private bool PersonIsClose(Player player)
         {
-            return player != null && BotOwner != null && (player.Position - BotOwner.Position).magnitude < 30f;
+            return player != null && BotOwner != null && (player.Position - BotOwner.Position).sqrMagnitude < 30f * 30f;
         }
 
         private void updateFriendClose()
         {
-            float friendCloseDist = _friendCloseDist.Sqr();
             _friendIsClose = false;
             foreach (var member in Bot.Squad.Members.Values)
             {
                 if (member != null
                     && !member.IsDead
                     && member.Player.ProfileId != Player.ProfileId
-                    && (member.Position - Bot.Position).sqrMagnitude < friendCloseDist)
+                    && member.PlayerComponent.GetDistanceToPlayer(Bot.ProfileId) < _friendCloseDist)
                 {
                     _friendIsClose = true;
                     break;
@@ -645,7 +656,7 @@ namespace SAIN.SAINComponent.Classes.Talk
                                     myTrigger = EPhraseTrigger.Negative;
                                     break;
 
-                                case ECombatDecision.HoldInCover:
+                                case ECombatDecision.SeekCover:
                                     myTrigger = EFTMath.RandomBool() ? EPhraseTrigger.Roger : EPhraseTrigger.OnPosition;
                                     break;
 
@@ -671,7 +682,7 @@ namespace SAIN.SAINComponent.Classes.Talk
                                     myTrigger = EFTMath.RandomBool() ? EPhraseTrigger.Ready : EPhraseTrigger.Going;
                                     break;
 
-                                case ECombatDecision.HoldInCover:
+                                case ECombatDecision.SeekCover:
                                     myTrigger = EFTMath.RandomBool() ? EPhraseTrigger.Negative : EPhraseTrigger.Covering;
                                     break;
 
@@ -742,7 +753,7 @@ namespace SAIN.SAINComponent.Classes.Talk
             {
                 return;
             }
-            if (Bot.HasEnemy && Bot.Enemy.RealDistance < 30f)
+            if (Bot.HasEnemy && Bot.GoalEnemy.RealDistance < 30f)
             {
                 return;
             }
@@ -791,17 +802,16 @@ namespace SAIN.SAINComponent.Classes.Talk
             }
         }
 
-        private bool ShallReportNeedHelp()
+        private bool ShallReportNeedHelp(Enemy enemy)
         {
-            if (!FriendIsClose)
+            if (!FriendIsClose || enemy == null)
             {
                 return false;
             }
             if (_underFireNeedHelpTime < Time.time
                 && EFTMath.RandomBool(_underFireNeedHelpChance)
-                && Bot.Enemy != null
                 && BotOwner.Memory.IsUnderFire
-                && Bot.Memory.LastUnderFireSource == Bot.Enemy.EnemyIPlayer)
+                && (object)Bot.Memory.LastUnderFireSource == enemy.EnemyPlayer)
             {
                 _underFireNeedHelpTime = Time.time + _underFireNeedHelpFreq;
                 return Bot.Talk.Say(_underFireNeedHelpTrigger, _underFireNeedHelpMask, _underFireNeedHelpGroupDelay);
@@ -825,7 +835,7 @@ namespace SAIN.SAINComponent.Classes.Talk
             {
                 return;
             }
-            if (Bot.HasEnemy && Bot.Enemy.TimeSinceSeen < 120f)
+            if (Bot.HasEnemy && Bot.GoalEnemy.TimeSinceSeen < 120f)
             {
                 return;
             }
@@ -854,7 +864,7 @@ namespace SAIN.SAINComponent.Classes.Talk
         {
             if (_leaderCommandTime < Time.time)
             {
-                if (BotOwner.DoorOpener.Interacting &&
+                if (Bot.DoorOpener.Interacting &&
                     EFTMath.RandomBool(33f) &&
                     checkLeaderTalk(EInteraction.None, EPhraseTrigger.OpenDoor, EPhraseTrigger.Roger))
                 {
@@ -862,7 +872,7 @@ namespace SAIN.SAINComponent.Classes.Talk
                     return true;
                 }
                 if (_nextsayNeedSniperTime < Time.time &&
-                    Bot.Enemy?.IsSniper == true && Bot.Talk.CanSay(EPhraseTrigger.NeedSniper, true, false))
+                    Bot.GoalEnemy?.IsSniper == true && Bot.Talk.CanSay(EPhraseTrigger.NeedSniper, true, false))
                 {
                     _nextsayNeedSniperTime = Time.time + _needSniperFreq;
                     if (EFTMath.RandomBool(_needSniperChance) && Bot.Talk.Say(EPhraseTrigger.NeedSniper, ETagStatus.Combat, false, true))
@@ -881,7 +891,7 @@ namespace SAIN.SAINComponent.Classes.Talk
         private bool checkLeaderTalk(EInteraction gesture, EPhraseTrigger commandTrigger, EPhraseTrigger memberTrigger)
         {
             int visibleCount = Bot.Squad.VisibleMembers.Count;
-            bool shallGesture = gesture != EInteraction.None && visibleCount > 0 && Bot.Enemy?.IsVisible == false;
+            bool shallGesture = gesture != EInteraction.None && visibleCount > 0 && Bot.GoalEnemy?.IsVisible == false;
             bool mostMembersNotVisible = (float)visibleCount / (float)Bot.Squad.Members.Count < 0.5f;
             if (mostMembersNotVisible &&
                 Bot.Talk.GroupSay(commandTrigger, null, false, 100))
@@ -901,17 +911,15 @@ namespace SAIN.SAINComponent.Classes.Talk
             return false;
         }
 
-        public bool TalkEnemyLocation()
+        public bool TalkEnemyLocation(Enemy enemy)
         {
-            if (EnemyPosTimer < Time.time && Bot.Enemy != null)
+            if (enemy != null && EnemyPosTimer < Time.time)
             {
                 EnemyPosTimer = Time.time + _enemyLocationTalkFreq;
                 var trigger = EPhraseTrigger.PhraseNone;
                 var mask = ETagStatus.Aware;
 
-                var enemy = Bot.Enemy;
-
-                if (Bot.Enemy.IsVisible
+                if (Bot.GoalEnemy.IsVisible
                     && enemy.EnemyLookingAtMe
                     && EFTMath.RandomBool(_enemyNeedHelpChance))
                 {
@@ -1050,7 +1058,7 @@ namespace SAIN.SAINComponent.Classes.Talk
 
         public SAINBotTalkClass LeaderComponent => Bot.Squad.LeaderComponent?.Talk;
         private float Randomized => Random.Range(0.75f, 1.25f);
-        private SAINSquadClass BotSquad => Bot.Squad;
+        private BotSquadContainer BotSquad => Bot.Squad;
 
         private float _groupTalkFreq = 0.5f;
         private readonly List<EPhraseTrigger> LootPhrases = new() { EPhraseTrigger.LootBody, EPhraseTrigger.LootGeneric, EPhraseTrigger.OnLoot, EPhraseTrigger.CheckHim };
