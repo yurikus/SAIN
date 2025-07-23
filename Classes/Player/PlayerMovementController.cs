@@ -4,12 +4,9 @@ using SAIN.Components.PlayerComponentSpace;
 using SAIN.Components.RotationController;
 using SAIN.Helpers;
 using SAIN.Preset.GlobalSettings;
-using SAIN.SAINComponent.Classes.EnemyClasses;
 using SAIN.Types.TurnSmoothing;
 using System;
 using UnityEngine;
-using UnityEngine.UIElements;
-using static GClass1943;
 
 namespace SAIN.Classes
 {
@@ -209,7 +206,7 @@ namespace SAIN.Classes
             bool armsDamaged = movementContext.PhysicalConditionIs(EPhysicalCondition.LeftArmDamaged) || movementContext.PhysicalConditionIs(EPhysicalCondition.RightArmDamaged);
             bool noStamina = player.Physical.Stamina.NormalValue <= 0.1f;
             bool moving = botComponent?.Mover?.Moving == true || botOwner.Mover?.IsMoving == true;
-            bool aiming = botOwner.AimingManager.CurrentAiming is BotAimingClass aimClass && aimClass.aimStatus_0 != AimStatus.NoTarget;
+            bool aiming = botOwner.AimingManager.CurrentAiming is BotAimingClass aimClass && aimClass.AimStatus_0 != AimStatus.NoTarget;
             bool aimingDownSights = botOwner.WeaponManager.ShootController?.IsAiming == true;
 
             if (aiming) result *= 0.5f;

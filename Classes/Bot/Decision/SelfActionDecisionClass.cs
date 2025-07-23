@@ -639,5 +639,8 @@ namespace SAIN.SAINComponent.Classes.Decision
             }
             return ratio;
         }
+
+        private float _ammoRatio;
+        private float _nextGetRatioTime;
     }
 }

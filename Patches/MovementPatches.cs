@@ -29,11 +29,11 @@ namespace SAIN.Patches.Movement
             {
                 return false;
             }
-            BotOwner botOwner = __instance.botOwner_0;
+            BotOwner botOwner = __instance.BotOwner_0;
             if (SAINEnableClass.IsBotInCombat(botOwner)) return false;
             if (__instance.NoSprint)
             {
-                __instance._player.EnableSprint(false);
+                __instance.Player.EnableSprint(false);
                 return false;
             }
             if (val && botOwner.Mover.HasPathAndNoComplete)
@@ -54,7 +54,7 @@ namespace SAIN.Patches.Movement
             {
                 botOwner.SetTargetMoveSpeed(1f);
             }
-            __instance._player.EnableSprint(val);
+            __instance.Player.EnableSprint(val);
             return false;
         }
     }
@@ -74,10 +74,10 @@ namespace SAIN.Patches.Movement
         {
             if (target) return true;
             Logger.LogWarning("stop sprinting");
-            if (target == __instance.bool_2) return true;
-            IPlayer player = __instance.iobserverToPlayerBridge_0.iPlayer;
+            if (target == __instance.Bool_2) return true;
+            IPlayer player = __instance.IobserverToPlayerBridge_0.iPlayer;
             if (player?.IsAI == true &&
-                __instance.bool_2 &&
+                __instance.Bool_2 &&
                 GameWorldComponent.TryGetPlayerComponent(player, out PlayerComponent comp) &&
                 comp.BotComponent?.Mover.Moving == true)
             {
@@ -92,7 +92,7 @@ namespace SAIN.Patches.Movement
     /// </summary>
     public class PlayerSetPosePatch : ModulePatch
     {
-        private static readonly FieldInfo playerField = AccessTools.Field(typeof(MovementContext), "_player");
+        private static readonly FieldInfo _playerField = AccessTools.Field(typeof(MovementContext), "_player");
 
         protected override MethodBase GetTargetMethod()
         {
@@ -102,7 +102,7 @@ namespace SAIN.Patches.Movement
         [PatchPrefix]
         public static bool Patch(RunStateClass __instance)
         {
-            if (playerField.GetValue(__instance.MovementContext) is Player player)
+            if (_playerField.GetValue(__instance.MovementContext) is Player player)
             {
                 if (player.IsAI && __instance.MovementContext.IsSprintEnabled)
                 {
@@ -122,7 +122,7 @@ namespace SAIN.Patches.Movement
     /// <summary>
     /// Blocks speed changes when a player is sprinting for ai
     /// </summary>
-    public class PlayerSetSpeedPatch : ModulePatch
+    /*public class PlayerSetSpeedPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
@@ -132,8 +132,9 @@ namespace SAIN.Patches.Movement
         [PatchPrefix]
         public static void Patch(ref float speedDelta, Player __instance)
         {
+
         }
-    }
+    }*/
 
     /// <summary>
     /// Disables the check for is ai in movement context. could break things in the future
@@ -283,9 +284,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(Player ___player_0)
+        public static bool PatchPrefix(PlayerPhysicalClass __instance)
         {
-            if (___player_0.IsAI)
+            if (__instance.Player_0.IsAI)
             {
                 return false;
             }
@@ -304,18 +305,18 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotMover __instance)
         {
-            if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (!SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
             {
                 return true;
             }
             __instance.LocalAvoidance.DropOffset();
-            __instance.PositionOnWayInner = ___botOwner_0.Position;
+            __instance.PositionOnWayInner = __instance.BotOwner_0.Position;
 
             //__instance.method_16();
             //__instance.method_15();
-            __instance.method_11();
+            __instance.method_14();
             //__instance.LocalAvoidance.ManualUpdate();
             return false;
         }
@@ -332,9 +333,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(BotMover __instance, BotOwner ___botOwner_0)
+        public static bool PatchPrefix(BotMover __instance)
         {
-            if (SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
             {
                 return false;
             }
@@ -350,9 +351,9 @@ namespace SAIN.Patches.Movement
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(Player ___player_0)
+        public static bool PatchPrefix(PlayerPhysicalClass __instance)
         {
-            if (___player_0.IsAI)
+            if (__instance.Player_0.IsAI)
             {
                 return false;
             }
@@ -364,13 +365,13 @@ namespace SAIN.Patches.Movement
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(GClass485), nameof(GClass485.method_0));
+            return AccessTools.Method(typeof(GClass501), nameof(GClass501.method_0));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(GClass485 __instance, BotOwner ___botOwner_0, Vector3 pos, bool slowAtTheEnd, bool getUpWithCheck, ref bool __result)
+        public static bool PatchPrefix(GClass501 __instance, ref bool __result)
         {
-            if (!SAINEnableClass.IsBotInCombat(___botOwner_0))
+            if (!SAINEnableClass.IsBotInCombat(__instance.BotOwner_0))
             {
                 return true;
             }
@@ -426,15 +427,15 @@ namespace SAIN.Patches.Movement
         }
     }
 
-    public class DoorOpenerPatch : ModulePatch
+    /*public class DoorOpenerPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Method(typeof(BotDoorOpener), nameof(BotDoorOpener.Update));
+            return AccessTools.Method(typeof(BotDoorOpener), nameof(BotDoorOpener.ManualUpdate));
         }
 
         [PatchPrefix]
-        public static bool PatchPrefix(ref BotOwner ____owner, ref bool __result)
+        public static bool PatchPrefix(BotDoorOpener __instance)
         {
             var settings = GlobalSettingsClass.Instance.General.Doors;
             if (settings.DisableAllDoors && !ModDetection.ProjectFikaLoaded)
@@ -442,7 +443,7 @@ namespace SAIN.Patches.Movement
                 __result = false;
                 return false;
             }
-            if (SAINEnableClass.GetSAIN(____owner, out var botComponent) &&
+            if (SAINEnableClass.GetSAIN(__instance.Owner, out var botComponent) &&
                 (botComponent.SAINLayersActive || botComponent.HasEnemy))
             {
                 __result = false;
@@ -468,5 +469,5 @@ namespace SAIN.Patches.Movement
             }
             return true;
         }
-    }
+    }*/
 }

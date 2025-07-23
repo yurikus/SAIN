@@ -121,8 +121,8 @@ namespace SAIN
             //new Patches.Generic.Fixes.InfiniteMagFixPatch(),
 
             new Patches.Movement.EncumberedPatch(),
-            new Patches.Movement.DoorOpenerPatch(),
-            new Patches.Movement.DoorDisabledPatch(),
+            /*new Patches.Movement.DoorOpenerPatch(),
+            new Patches.Movement.DoorDisabledPatch(),*/
             new Patches.Movement.CrawlPatch(),
             new Patches.Movement.StopShootCauseAnimatorPatch(),
             new Patches.Movement.PoseStaminaPatch(),
@@ -135,7 +135,7 @@ namespace SAIN
             new Patches.Movement.BotMoverManualFixedUpdatePatch(),
             new Patches.Movement.SprintLookDirPatch(),
             new Patches.Movement.PlayerSetPosePatch(),
-            new Patches.Movement.PlayerSetSpeedPatch(),
+            /*new Patches.Movement.PlayerSetSpeedPatch(),*/
             new Patches.Movement.PlayerEnableSprintPatch(),
 
             new Patches.Hearing.TryPlayShootSoundPatch(),

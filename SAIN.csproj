@@ -16,6 +16,11 @@
     <None Include="References\**" />
     <None Include="ServerMod\**" />
   </ItemGroup>
+  <ItemGroup>
+    <Compile Remove="SAINServerMod\**" />
+    <EmbeddedResource Remove="SAINServerMod\**" />
+    <None Remove="SAINServerMod\**" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="BepInEx.Core" Version="5.*" />
@@ -40,6 +45,15 @@
     <Reference Include="spt-debugging" HintPath="References\spt-debugging.dll" Private="false" />
     <Reference Include="spt-reflection" HintPath="References\spt-reflection.dll" Private="false" />
     <Reference Include="spt-singleplayer" HintPath="References\spt-singleplayer.dll" Private="false" />
+    <Reference Include="SPTarkov.Common">
+      <HintPath>SAINServerMod\tref\SPTarkov.Common.dll</HintPath>
+    </Reference>
+    <Reference Include="SPTarkov.DI">
+      <HintPath>SAINServerMod\tref\SPTarkov.DI.dll</HintPath>
+    </Reference>
+    <Reference Include="SPTarkov.Server.Core">
+      <HintPath>SAINServerMod\tref\SPTarkov.Server.Core.dll</HintPath>
+    </Reference>
     <Reference Include="Unity.Postprocessing.Runtime" HintPath="References\Unity.Postprocessing.Runtime.dll" Private="false" />
     <Reference Include="Unity.TextMeshPro" HintPath="References\Unity.TextMeshPro.dll" Private="false" />
   </ItemGroup>

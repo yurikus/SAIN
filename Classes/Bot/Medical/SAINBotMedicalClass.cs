@@ -3,10 +3,10 @@ using EFT.InventoryLogic;
 using SAIN.Components;
 using System.Collections.Generic;
 using UnityEngine;
-using FractureEffect = GInterface316;
-using HeavyBleedEffect = GInterface314;
-using LightBleedEffect = GInterface313;
-using PainEffect = GInterface332;
+using FractureEffect = GInterface325;
+using HeavyBleedEffect = GInterface323;
+using LightBleedEffect = GInterface322;
+using PainEffect = GInterface340;
 
 namespace SAIN.SAINComponent.Classes
 {
@@ -36,7 +36,7 @@ namespace SAIN.SAINComponent.Classes
         public SAINBotHitReaction HitReaction { get; private set; }
         public BotHitByEnemyClass HitByEnemy { get; private set; }
 
-        private static readonly EquipmentSlot[] allSlots =
+        private static readonly EquipmentSlot[] _allSlots =
         [
             EquipmentSlot.Pockets,
             EquipmentSlot.TacticalVest,
@@ -51,7 +51,7 @@ namespace SAIN.SAINComponent.Classes
                 _nextFullRefreshTime = Time.time + _fullRefreshFreq;
                 Meds.Clear();
                 _availableHealingItems.Clear();
-                botOwner.GetPlayer.InventoryController.GetAcceptableItemsNonAlloc(allSlots, _availableHealingItems);
+                botOwner.GetPlayer.InventoryController.GetAcceptableItemsNonAlloc(_allSlots, _availableHealingItems);
             }
             UpdateAvailableMeds(botOwner);
         }
@@ -80,7 +80,7 @@ namespace SAIN.SAINComponent.Classes
                 return false;
             }
             BotOwner.Medecine.FirstAid.CurUsingMeds = item;
-            BotOwner.Medecine.FirstAid.nullable_0 = EBodyPart.Chest;
+            BotOwner.Medecine.FirstAid.Nullable_0 = EBodyPart.Chest;
             BotOwner.Medecine.FirstAid.method_3();
             return true;
         }
@@ -89,14 +89,13 @@ namespace SAIN.SAINComponent.Classes
 
         private MedsItemClass SelectItemToUse()
         {
-            MedsItemClass item;
-            HeavyBleedEffect heavyBleed = this.Player.HealthController.FindExistingEffect<HeavyBleedEffect>(EBodyPart.Common);
-            if (heavyBleed != null && Meds.TryGetValue(EDamageEffectType.HeavyBleeding, out item))
+            HeavyBleedEffect heavyBleed = Player.HealthController.FindExistingEffect<HeavyBleedEffect>(EBodyPart.Common);
+            if (heavyBleed != null && Meds.TryGetValue(EDamageEffectType.HeavyBleeding, out MedsItemClass item))
             {
                 Meds.Remove(EDamageEffectType.HeavyBleeding);
                 return item;
             }
-            LightBleedEffect lightBleed = this.Player.HealthController.FindExistingEffect<LightBleedEffect>(EBodyPart.Common);
+            LightBleedEffect lightBleed = Player.HealthController.FindExistingEffect<LightBleedEffect>(EBodyPart.Common);
             if (lightBleed != null && Meds.TryGetValue(EDamageEffectType.LightBleeding, out item))
             {
                 Meds.Remove(EDamageEffectType.LightBleeding);
