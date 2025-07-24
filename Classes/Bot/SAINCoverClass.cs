@@ -83,7 +83,7 @@ namespace SAIN.SAINComponent.Classes
                     return coverPoint;
                 }
             }
-            Logger.LogWarning($"[{Bot.name}] No Cover Point found, even though there are {_coverPoints.Count} cover points available.");
+            //Logger.LogWarning($"[{Bot.name}] No Cover Point found, even though there are {_coverPoints.Count} cover points available.");
             return null;
         }
 
@@ -103,6 +103,11 @@ namespace SAIN.SAINComponent.Classes
 
         private bool CheckStartRun(Enemy enemy, out string reason)
         {
+            if (enemy == null || !enemy.EnemyKnown)
+            {
+                reason = "noEnemy";
+                return false;
+            }
             if (Bot.Decision.CurrentSelfDecision != ESelfActionType.None)
             {
                 reason = "doing self operation";
@@ -123,7 +128,7 @@ namespace SAIN.SAINComponent.Classes
             //    reason = "noCoverPoints";
             //    return false;
             //}
-            if (enemy.IsSniper && GlobalSettings.Mind.ENEMYSNIPER_ALWAYS_SPRINT_COVER)
+            if (enemy.IsSniper && Bot.Info.PersonalitySettings.General.ENEMYSNIPER_ALWAYS_SPRINT_COVER)
             {
                 reason = "EnemySniperRun";
                 return true;
@@ -193,7 +198,8 @@ namespace SAIN.SAINComponent.Classes
                 CoverPoint_MovingTo = FindCoverPoint();
                 if (CoverPoint_MovingTo == null)
                 {
-                    Bot.Mover.DogFight.DogFightMove(false, enemy);
+                    const bool AGGRESSIVE_NO_COVER = true;
+                    Bot.Mover.DogFight.DogFightMove(AGGRESSIVE_NO_COVER, enemy);
                     SetCoverSeekingState(ECoverSeekingState.NoCover);
                     _shallSprint = false;
                 }
@@ -315,11 +321,13 @@ namespace SAIN.SAINComponent.Classes
 
         private void createDebug()
         {
+#if DEBUG
             if (SAINPlugin.DebugMode && CoverInUse != null)
             {
                 DebugGizmos.DrawSphere(CoverInUse.Position, 0.1f, Color.cyan, 0.02f, $"[{Bot.name}] Cover In Use");
                 DebugGizmos.DrawLine(CoverInUse.Position, Bot.Position + Vector3.up, Color.cyan, 0.075f, 0.02f, true);
             }
+#endif
         }
 
         public void GetHit(DamageInfoStruct DamageInfoStruct, EBodyPart bodyPart, float floatVal)

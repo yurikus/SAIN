@@ -14,7 +14,9 @@ namespace SAIN.Components.PlayerComponentSpace
             var playerTracker = GameWorldComponent.Instance?.PlayerTracker;
             if (playerTracker == null)
             {
+#if DEBUG
                 Logger.LogError("player tracker null");
+#endif
                 return;
             }
             // Subscribe to player added or removed events
@@ -65,7 +67,7 @@ namespace SAIN.Components.PlayerComponentSpace
             {
                 DataHashSet.Remove(Data);
                 DataDictionary.Remove(profileId);
-                Logger.LogWarning($"Removed Existing Playerdata for profile ID [{profileId}] : Old Data Nickname: [{Data.OtherPlayerComponent?.Player?.Profile.Nickname}] : New Data Nickname: [{playerComp.Player?.Profile.Nickname}]");
+                //Logger.LogWarning($"Removed Existing Playerdata for profile ID [{profileId}] : Old Data Nickname: [{Data.OtherPlayerComponent?.Player?.Profile.Nickname}] : New Data Nickname: [{playerComp.Player?.Profile.Nickname}]");
             }
 
             Data = new(profileId, playerComp);

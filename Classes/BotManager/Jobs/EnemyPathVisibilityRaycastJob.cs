@@ -138,7 +138,7 @@ namespace SAIN.Components
                         }
                         else
                         {
-                            Logger.LogDebug($"[{enemy.Bot.name}] No visible path point found for enemy {enemy.EnemyName}");
+                            //Logger.LogDebug($"[{enemy.Bot.name}] No visible path point found for enemy {enemy.EnemyName}");
                             enemy.ClearVisiblePathPoint();
                         }
                     }
@@ -159,7 +159,6 @@ namespace SAIN.Components
             {
                 PathVisionJob job = ShootJobs[i];
                 job.Handle.Complete();
-
                 NativeArray<RaycastHit> hits = job.Hits;
                 Enemy enemy = job.Enemy;
                 if (enemy.EnemyKnown)
@@ -185,7 +184,7 @@ namespace SAIN.Components
                         else
                         {
                             enemy.ClearVisiblePathPoint();
-                            Logger.LogDebug($"[{enemy.Bot.name}] No shootable path point found for enemy {enemy.EnemyName}");
+                            //Logger.LogDebug($"[{enemy.Bot.name}] No shootable path point found for enemy {enemy.EnemyName}");
                         }
                     }
                 }

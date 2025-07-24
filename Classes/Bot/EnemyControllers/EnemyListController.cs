@@ -22,14 +22,25 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         {
             GameWorldComponent.Instance.PlayerTracker.OnPlayerRemoved += RemoveEnemy;
             BotOwner.Memory.OnAddEnemy += enemyAdded;
+            if (BotOwner.BotsGroup is BotsGroup botsGroup)
+            {
+                botsGroup.OnEnemyAdd += enemyAdded;
+                botsGroup.OnEnemyRemove += RemoveEnemy;
+            }
             compareEnemyLists();
             base.Init();
+        }
+
+        private void RemoveEnemy(IPlayer player)
+        {
+            if (player != null)
+                RemoveEnemy(player.ProfileId);
         }
 
         public override void ManualUpdate()
         {
             compareEnemyLists();
-
+#if DEBUG
             if (SAINPlugin.DebugMode)
             {
                 foreach (Enemy enemy in Bot.EnemyController.VisibleEnemies)
@@ -66,6 +77,7 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
                     //    DebugGizmos.DrawLine(enemy.LastKnownPosition.Value, enemy.EnemyPosition, Color.blue, 0.025f, 0.02f);
                 }
             }
+#endif
 
             base.ManualUpdate();
         }
@@ -77,6 +89,11 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             if (memory != null)
             {
                 memory.OnAddEnemy -= enemyAdded;
+            }
+            if (BotOwner?.BotsGroup is BotsGroup botsGroup)
+            {
+                botsGroup.OnEnemyAdd -= enemyAdded;
+                botsGroup.OnEnemyRemove -= RemoveEnemy;
             }
 
             foreach (var enemy in EnemiesArray)
@@ -114,12 +131,12 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
 
         public void RemoveEnemy(string id, PlayerComponent playerComp) => RemoveEnemy(id);
 
-        public void RemoveEnemy(string playerComp)
+        public void RemoveEnemy(string profileId)
         {
-            if (Enemies.TryGetValue(playerComp, out Enemy enemy))
+            if (Enemies.TryGetValue(profileId, out Enemy enemy))
             {
                 destroyEnemy(enemy);
-                Enemies.Remove(playerComp);
+                Enemies.Remove(profileId);
                 EnemiesArray.Remove(enemy);
 
                 //if (enemy.EnemyPlayer.IsYourPlayer)
@@ -145,6 +162,10 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
         }
 
         private void enemyAdded(IPlayer player)
+        {
+            tryAddEnemy(player);
+        }
+        private void enemyAdded(IPlayer player, EBotEnemyCause cause)
         {
             tryAddEnemy(player);
         }
@@ -175,7 +196,7 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
             }
             if (enemyPlayer.ProfileId == Bot.ProfileId)
             {
-                string debugString = $"Cannot add enemy that matches this bot: ";
+                //string debugString = $"Cannot add enemy that matches this bot: ";
                 //debugString = findSourceDebug(debugString);
                 //Logger.LogDebug(debugString);
                 return null;
@@ -229,7 +250,7 @@ namespace SAIN.SAINComponent.Classes.EnemyClasses
                 {
                     destroyEnemy(oldEnemy);
                     Enemies.Remove(enemyPlayer.ProfileId);
-                    Logger.LogDebug($"Removed Old Enemy.");
+                    //Logger.LogDebug($"Removed Old Enemy.");
                 }
                 enemyPlayerComponent = playerTracker.AddPlayerManual(enemyPlayer);
                 if (enemyPlayerComponent == null)

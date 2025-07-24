@@ -259,9 +259,11 @@ namespace SAIN.Components
             }
 
             SpawnPointMarkers = UnityEngine.Object.FindObjectsOfType<SpawnPointMarker>();
-
+            
+#if DEBUG
             if (SAINPlugin.DebugMode)
                 Logger.LogInfo($"Found {SpawnPointMarkers.Length} spawn point markers");
+#endif
         }
 
         public IEnumerable<Vector3> GetAllSpawnPointPositionsOnNavMesh()
@@ -305,7 +307,9 @@ namespace SAIN.Components
             GameWorld = gameWorld;
             if (GameWorld == null)
             {
+#if DEBUG
                 Logger.LogWarning("GameWorld Null, cannot Init SAIN Gameworld! Check 2. Disposing Component...");
+#endif
                 DestroyComponent();
                 return;
             }

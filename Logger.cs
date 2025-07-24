@@ -10,10 +10,19 @@ namespace SAIN
 {
     internal static class Logger
     {
-        public static void LogInfo(object data)
-            => Log(LogLevel.Info, data);
+        public static void LogInfo(object data) 
+        { 
+#if DEBUG
+            Log(LogLevel.Info, data);
+#endif
+        }
         public static void LogDebug(object data)
-            => Log(LogLevel.Debug, data);
+        {
+            
+#if DEBUG
+            Log(LogLevel.Debug, data);
+#endif
+        }
         public static void LogWarning(object data)
             => Log(LogLevel.Warning, data);
         public static void LogError(object data)
@@ -58,12 +67,14 @@ namespace SAIN
             ENotificationIconType iconType = ENotificationIconType.Default,
             UnityEngine.Color? textColor = null, bool Error = false)
         {
+#if DEBUG
             if (_nextNotification < Time.time && SAINPlugin.DebugMode)
             {
                 _nextNotification = Time.time + 0.1f;
                 string message = Error ? CreateErrorMessage(data) : data.ToString();
                 NotificationManagerClass.DisplayMessageNotification(message, durationType, iconType, textColor);
             }
+#endif
         }
 
         private static string CreateErrorMessage(object data)
