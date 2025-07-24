@@ -138,11 +138,11 @@ namespace SAIN.Components
                 yield return null;
 
                 var handle = RaycastJobHandle;
-                if (!handle.IsCompleted) handle.Complete();
+                handle.Complete();
                 RaycastJobHandle = handle;
 
                 handle = EnemyPlaceJobHandle;
-                if (!handle.IsCompleted) handle.Complete();
+                handle.Complete();
                 EnemyPlaceJobHandle = handle;
 
                 for (int i = 0; i < Count; i++)

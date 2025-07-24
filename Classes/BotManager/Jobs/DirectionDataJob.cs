@@ -212,7 +212,7 @@ namespace SAIN.Components.BotControllerSpace.Classes.Raycasts
                     yield return null;
 
                     var handle = _PlayerTickJobHandle;
-                    if (!handle.IsCompleted) handle.Complete();
+                    handle.Complete();
                     _PlayerTickJobHandle = handle;
 
                     for (int i = 0; i < jobCount; i++)
